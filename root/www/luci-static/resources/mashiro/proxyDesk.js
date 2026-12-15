@@ -615,7 +615,8 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         return {remaining:known(q?.remaining)?q.remaining:null,total,
             used:hasBalance?hardware.quotaBytes(capacity-balance):null,
             remainingPercent:hasBalance?100*balance/capacity:null,
-            daysLeft:q?.days_left??null,expires:q?.expire??null,resetDays:q?.reset??null,updatedAt:q?.updated_at??null};
+            daysLeft:q?.days_left??null,expires:q?.expire??null,resetDays:q?.reset??null,
+            updatedAt:q?.updated_at?Number(q.updated_at)*1000:null};
     }
     function providerQuota(raw,fallback){
         if(raw.quota_note){

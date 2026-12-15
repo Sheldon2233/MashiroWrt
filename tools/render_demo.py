@@ -2,6 +2,7 @@
 import io
 import os
 from pathlib import Path
+import base64
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
@@ -10,7 +11,7 @@ WEB = ROOT / 'root/www/luci-static/resources'
 DOC = ROOT / 'docs'
 DOC.mkdir(exist_ok=True)
 ORIGIN = 'http://demo.invalid'
-SHELL = """<!doctype html><html lang="zh-CN" class="mg-garden-theme" data-argon-mode="dark">
+SHELL = """<!doctype html><html lang="zh-CN" class="mg-garden-theme" data-argon-mode="light">
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>*{box-sizing:border-box}body{margin:0;font:14px system-ui}a{text-decoration:none;color:inherit}
 .main{display:flex;height:100vh}.main-left{width:230px;flex-shrink:0}.main-right{flex:1;min-width:0;overflow:auto;scrollbar-width:none}
@@ -25,6 +26,9 @@ header .container{display:flex;align-items:center}.flex1{flex:1}header{padding:1
 
 def serve(route):
     path = route.request.url.removeprefix(ORIGIN)
+    if path == '/lite':
+        return route.fulfill(content_type='text/html; charset=utf-8',
+            body=(ROOT/'root/usr/share/mashiro-glass/lite.html').read_text('utf8'))
     if path == '/':
         return route.fulfill(content_type='text/html; charset=utf-8', body=SHELL)
     file = (WEB / path.split('?')[0].lstrip('/')).resolve()
@@ -33,40 +37,150 @@ def serve(route):
     route.abort()
 
 
-def render(page):
-    page.route('**/*', serve)
-    page.goto(ORIGIN+'/')
-    page.evaluate((ROOT / 'tools/demo.js').read_text('utf8'))
-    page.wait_for_function("document.querySelector('.mg-current-node')?.textContent === '••••••'")
+def settle(page, ms=350):
     page.evaluate("document.fonts.ready")
-    page.wait_for_timeout(620)
+    page.wait_for_timeout(ms)
+
+
+def theme(page, mode):
+    page.emulate_media(color_scheme=mode)
+    page.evaluate("mode => document.documentElement.dataset.argonMode=mode", mode)
+    settle(page, 850)
+    page.evaluate("""async()=>{
+        for(const animation of document.getAnimations()){
+            if(animation.effect.getTiming().iterations !== Infinity)animation.finish();
+        }
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    }""")
+
+
+def screenshot(page, name):
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+    page.screenshot(path=DOC/name)
+
+
+def full_height(page, width=1440):
+    page.set_viewport_size({'width':width,'height':1000})
+    for _ in range(5):
+        settle(page)
+        height=page.evaluate("""()=>{
+            const pane=document.querySelector('.main-right');
+            const bottom=document.querySelector('.mg-ui').getBoundingClientRect().bottom;
+            return Math.ceil(Math.max(pane.scrollHeight, bottom))+1;
+        }""")
+        if height<=page.viewport_size['height']+2:
+            break
+        assert height<6000
+        page.set_viewport_size({'width':width,'height':height})
+    settle(page,550)
+    assert page.evaluate("document.querySelector('.main-right').scrollHeight<=innerHeight+2")
+
+
+def motion(page, name):
+    row=page.locator('.mg-metrics')
+    area=row.bounding_box()
+    frames=[]
+    page.evaluate("""async()=>{
+        const {surfaces}=await import('/mashiro/garden-faces.js');
+        window.masks=surfaces(()=>{});
+    }""")
+    clip={'x':area['x']-4,'y':0,'width':area['width']+8,'height':area['y']+area['height']+11}
+    for y in [0,*range(20,320,15),365]:
+        page.evaluate("y=>document.querySelector('.main-right').scrollTop=y", y)
+        page.wait_for_timeout(72 if y<365 else 430)
+        page.evaluate("""()=>{
+            masks.invalidate();
+            masks.prepare(innerWidth,innerHeight,innerWidth,innerHeight);
+        }""")
+        png=page.screenshot(clip=clip)
+        frames.append(Image.open(io.BytesIO(png)).convert('RGB'))
+    assert row.get_attribute('data-fold')=='compact'
+    page.evaluate("masks.dispose()")
+    sequence=frames+frames[-2:0:-1]
+    durations=[1150 if i in (0,len(frames)-1) else 60 for i in range(len(sequence))]
+    sequence[0].save(DOC/name,save_all=True,append_images=sequence[1:],duration=durations,loop=0,optimize=True)
+    page.evaluate("document.querySelector('.main-right').scrollTop=0")
+    settle(page,450)
+
+
+def cover(browser):
+    # Composite the two offline renders in CSS at identical physical coordinates.
+    page=browser.new_page(viewport={'width':1440,'height':938})
+    def data(name):
+        return 'data:image/png;base64,'+base64.b64encode((DOC/name).read_bytes()).decode()
+    page.set_content(f"""<style>
+        body{{margin:0;background:#fff}}img,div{{position:absolute;inset:0;width:100%;height:100%}}
+        div{{background:linear-gradient(150deg,#f8fff9,#b6dbcf);clip-path:polygon(61.5% 0,100% 0,100% 100%,29.5% 100%)}}
+        #night{{clip-path:polygon(61.7% 0,100% 0,100% 100%,29.7% 100%)}}
+        </style><img src="{data('day.png')}"><div></div><img id="night" src="{data('dashboard.png')}">""")
+    page.evaluate("Promise.all([...document.images].map(i=>i.decode()))")
+    screenshot(page,'day-night.png')
+    page.close()
+
+
+def render(page):
+    page.route('**/*',serve)
+    page.goto(ORIGIN+'/')
+    page.evaluate((ROOT/'tools/demo.js').read_text('utf8'))
+    page.wait_for_function("document.querySelector('.mg-current-node')?.textContent.includes('晨光')",timeout=5000)
+    sample=page.evaluate("window.demoSample")
     assert page.locator('.mg-metric').count()==4
     assert page.locator('.mg-fourplots canvas').count()>=4
     assert page.locator('.mg-metrics .mg-plan-meter').get_attribute('data-known')=='true'
-    page.screenshot(path=DOC/'dashboard.png')
-    page.evaluate("document.documentElement.dataset.argonMode='light'")
-    page.wait_for_timeout(500)
-    page.screenshot(path=DOC/'day.png')
-    page.evaluate("document.documentElement.dataset.argonMode='dark'")
-    page.wait_for_timeout(450)
-    area = page.locator('.mg-metrics').bounding_box()
-    frames = []
-    for y in [0, *range(20, 320, 15), 365]:
-        page.evaluate("y=>document.querySelector('.main-right').scrollTop=y",y)
-        page.wait_for_timeout(60 if y<365 else 430)
-        png = page.screenshot(clip={'x':area['x']-3,'y':0,'width':area['width']+6,'height':area['y']+area['height']+12})
-        frames.append(Image.open(io.BytesIO(png)).convert('RGB'))
-    sequence = frames+frames[-2:0:-1]
-    durations = [1050 if i in (0,len(frames)-1) else 55 for i in range(len(sequence))]
-    sequence[0].save(DOC/'fold.gif',save_all=True,append_images=sequence[1:],duration=durations,loop=0,optimize=True)
+    for mode,still,gif in [('light','day.png','fold-day.gif'),('dark','dashboard.png','fold.gif')]:
+        theme(page,mode)
+        screenshot(page,still)
+        motion(page,gif)
+    cover(page.context.browser)
+    page.evaluate("document.querySelectorAll('.mg-detail').forEach(e=>e.open=true)")
+    full_height(page)
+    page.locator('.mg-node-record').first.wait_for(timeout=6000)
+    page.locator('.mg-log-entry').first.wait_for(timeout=6000)
+    page.locator('.mg-col-latency').last.wait_for(state='attached',timeout=5000)
+    assert page.locator('.mg-node-record').count()==16
+    assert '46 ms' in page.locator('.mg-node-list').inner_text()
+    assert page.locator('.mg-v6-tag[data-state=tcp]').count()>=10
+    assert page.locator('.mg-endpoints tbody tr').count()==4
+    assert '73.5 GB' in page.locator('.mg-sub-area').inner_text()
+    assert '1970/' not in page.locator('.mg-sub-area').inner_text()
+    assert '386.4' in page.locator('.mg-wan-test').inner_text()
+    page.locator('th.mg-col-latency button').evaluate("el => el.click()")
+    page.locator('.mg-node-list').evaluate("e=>e.scrollTop=0")
+    for mode,suffix in [('dark','night'),('light','day')]:
+        theme(page,mode)
+        screenshot(page,'full-'+suffix+'.png')
+        page.locator('#mg-proxy').screenshot(path=DOC/('openclash-'+suffix+'.png'))
+        page.locator('.mg-link-row').screenshot(path=DOC/('network-'+suffix+'.png'))
+    for route in ['settings','storage']:
+        page.evaluate("route=>location.hash=route",route)
+        settle(page)
+        full_height(page)
+        for mode in (['light','dark'] if route=='settings' else ['light']):
+            theme(page,mode)
+            screenshot(page,route+('-night' if mode=='dark' else '')+'.png')
+    page.evaluate("location.hash='overview'")
+    theme(page,'light')
+    page.set_viewport_size({'width':390,'height':844})
+    settle(page,700)
+    screenshot(page,'mobile.png')
+    page.route('**/lite/sample*',lambda route:route.fulfill(json=sample))
+    page.goto(ORIGIN+'/lite')
+    page.locator('#ram small').wait_for(timeout=4000)
+    assert page.locator('.plots .series').count()==7
+    page.set_viewport_size({'width':1260,'height':780})
+    for mode in ['light','dark']:
+        page.emulate_media(color_scheme=mode)
+        settle(page)
+        screenshot(page,'lite-'+mode+'.png')
 
 
 if __name__ == '__main__':
     with sync_playwright() as api:
-        browser = api.chromium.launch(executable_path=os.getenv('CHROME_PATH'),headless=True)
-        page = browser.new_page(viewport={'width':1440,'height':938},device_scale_factor=1)
-        errors = []
+        browser=api.chromium.launch(executable_path=os.getenv('CHROME_PATH'),headless=True)
+        page=browser.new_page(viewport={'width':1440,'height':938},device_scale_factor=1,
+                              timezone_id='Asia/Shanghai',locale='zh-CN')
+        errors=[]
         page.on('pageerror',lambda exc:errors.append(str(exc)))
         render(page)
         browser.close()
-        assert not errors, errors
+        assert not errors,errors
