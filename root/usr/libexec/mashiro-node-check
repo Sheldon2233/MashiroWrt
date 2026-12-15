@@ -1,0 +1,21 @@
+#!/bin/sh
+# Start the same bounded latency/IPv6 check from LuCI or a local shell.
+case "${1:-}" in
+    --rpc) exec /usr/libexec/mashiro-measure rpc start_nodes ;;
+    -*) exit 2 ;;
+    *)
+        . /usr/share/libubox/jshn.sh
+        group=${1:-}
+        if [ -z "$group" ]; then
+            active=$(ubus call mashiro.proxy state)
+            if [ "$(printf '%s' "$active" | jsonfilter -e '@.policy')" = global ]; then
+                group=GLOBAL
+            else
+                group=$(printf '%s' "$active" | jsonfilter -e '@.main')
+            fi
+        fi
+        json_init
+        json_add_string group "$group"
+        json_dump | /usr/libexec/mashiro-measure rpc start_nodes
+        ;;
+esac

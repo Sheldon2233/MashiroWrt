@@ -1,0 +1,467 @@
+#!/usr/bin/lua
+-- Same-host Mihomo selector adapter. No arbitrary destinations, HTTP verbs or API paths.
+local json=require "luci.jsonc"
+local nixio=require "nixio"
+local fs=require "nixio.fs"
+local uci=require("luci.model.uci").cursor()
+local function valid(s)
+    return type(s)=="string" and #s>0 and #s<=256 and not s:find("[%z\1-\31\127]")
+end
+local function enc(s)
+    return (s:gsub("[^%w_.~-]",function(ch)return string.format("%%%02X",ch:byte()) end))
+end
+local function running()
+    local f=io.popen("/bin/pidof clash clash_meta mihomo 2>/dev/null","r")
+    local ids=f and f:read("*l") or "";if f then f:close() end
+    for pid in (ids or ""):gmatch("%d+") do
+        local exe=fs.readlink("/proc/"..pid.."/exe") or ""
+        if exe:find("/openclash/",1,true) or (fs.readfile("/proc/"..pid.."/cmdline") or ""):find("/etc/openclash",1,true) then return true end
+    end
+    return false
+end
+-- Reuse the validated loopback/LAN endpoint within one RPC invocation.
+local controller
+local function endpointConfig()
+    if controller then return controller end
+    local port=tonumber(uci:get("openclash","config","cn_port")) or 9090
+    if port<1 or port>65535 or port%1~=0 then return end
+    local secret=uci:get("openclash","config","dashboard_password") or ""
+    if #secret>512 or secret:find("[%c]") then return end
+    local ifname=uci:get("openclash","@overwrite[0]","lan_interface_name") or uci:get("openclash","config","lan_interface_name") or "0"
+    local candidate=uci:get("network","lan","ipaddr")
+    if type(candidate)=="table" then candidate=candidate[1] end
+    candidate=type(candidate)=="string" and candidate:match("^([^/ ]+)") or nil
+    local interfaces=nixio.getifaddrs() or {}
+    local host
+    for _,iface in ipairs(interfaces) do
+        if iface.family=="inet" and ((ifname=="0" and iface.addr==candidate) or iface.name==ifname) then host=iface.addr;break end
+    end
+    if not host then
+        candidate=require("luci.openclash").lanip()
+        for _,iface in ipairs(interfaces) do
+            if iface.family=="inet" and iface.addr==candidate then host=iface.addr;break end
+        end
+    end
+    controller={host=host or "127.0.0.1",port=port,secret=secret}
+    return controller
+end
+local function api(verb,path,body)
+    local config=endpointConfig()
+    if not config then return nil,0 end
+    local request=json.stringify({host=config.host,port=config.port,secret=config.secret,method=verb,path=path,body=body})
+    if not request or #request>65536 then return nil,0 end
+    local reader,writer=nixio.pipe(); local input,send=nixio.pipe()
+    if not (reader and writer and input and send) then return nil,0 end
+    local pid=nixio.fork()
+    if pid==0 then
+        nixio.dup(input,nixio.stdin);nixio.dup(writer,nixio.stdout)
+        reader:close();writer:close();input:close();send:close()
+        nixio.exec("/usr/libexec/mashiro-measure","core-http");os.exit(127)
+    end
+    input:close();writer:close()
+    if not pid then send:close();reader:close();return nil,0 end
+    local offset=1
+    while offset<=#request do
+        local n=send:write(request:sub(offset))
+        if not n or n<=0 then break end
+        offset=offset+n
+    end
+    send:close()
+    local blocks,total={},0
+    while true do
+        local part=reader:read(8192);if not part or part=="" then break end
+        total=total+#part;if total>2097160 then break end
+        blocks[#blocks+1]=part
+    end
+    reader:close();nixio.waitpid(pid)
+    if total>2097160 then return nil,0 end
+    local payload,status=table.concat(blocks):match("^(.*)\n(%d%d%d)$")
+    return payload and json.parse(payload) or nil, tonumber(status) or 0
+end
+local function contains(list,name)
+    for _,entry in ipairs(list or {}) do if entry==name then return true end end
+    return false
+end
+
+local function follow(groups,root,changes)
+    local name,route,seen=root,{},{}
+    for _=1,16 do
+        if not valid(name) or seen[name] then break end
+        local group=groups[name]
+        if not group then return name,route end
+        seen[name]=true
+        route[#route+1]=name
+        local nextName=changes and changes[name] or group.now
+        if not valid(nextName) and (group.type=="LoadBalance" or group.type=="Relay") then return name,route end
+        name=nextName
+    end
+    return nil,route
+end
+
+local function mode()
+    local cfg,code=api("GET","/configs")
+    if code==200 and type(cfg)=="table" and type(cfg.mode)=="string" then
+        local value=cfg.mode:lower()
+        if value=="rule" or value=="global" or value=="direct" then return value end
+    end
+end
+
+local function effective(policy)
+    if policy=="direct" then return "DIRECT","直连策略",nil,{},{} end
+    local data,code=api("GET","/group")
+    if code~=200 or type(data)~="table" then return nil,"等待核心",nil,{},{} end
+    local groups={}
+    for _,g in ipairs(data.proxies or {}) do
+        if valid(g.name) then groups[g.name]=g end
+    end
+    local root,scope
+    if policy=="global" then root,scope="GLOBAL","全局节点"
+    elseif policy=="rule" then
+        local rules,rc=api("GET","/rules")
+        if rc==200 and type(rules)=="table" then
+            for _,r in ipairs(rules.rules or {}) do
+                if (r.type=="Match" or r.type=="Final") and valid(r.proxy) then root=r.proxy;break end
+            end
+        end
+        scope=root and "规则兜底节点" or "规则出口未识别"
+    else
+        scope="运行模式未识别"
+    end
+    local leaf,route=follow(groups,root)
+    return leaf,scope,root,route,groups
+end
+
+local function selector(name)
+    local group,code=api("GET","/proxies/"..enc(name))
+    if code==200 and type(group)=="table" and group.type=="Selector" and type(group.all)=="table" then return group end
+end
+
+-- Plan changes using the live Mihomo selector chain. Keep MATCH and all rules intact.
+local function activationPlan(group,name,policy)
+    if policy=="direct" then return {} end
+    local _,_,root,route,groups=effective(policy)
+    if not root or not groups[root] then return nil,"当前出口没有可切换的策略组" end
+    local overrides={[group]=name}
+    local parent,target
+    if not contains(route,group) then
+        for i=#route,1,-1 do
+            local item=groups[route[i]]
+            if item.type=="Selector" and contains(item.all,group) then parent,target=item,group;break end
+        end
+        if not parent then
+            for i=#route,1,-1 do
+                local item=groups[route[i]]
+                if item.type=="Selector" and contains(item.all,name) then parent,target=item,name;break end
+            end
+        end
+        if not parent then return nil,"当前出口无法使用该策略组或节点" end
+        overrides[parent.name]=target
+    end
+    local leaf=follow(groups,root,overrides)
+    if not leaf then return nil,"所选节点无法形成有效的出口链路" end
+    return {root=root,leaf=leaf,parent=parent and parent.name,before=parent and parent.now,target=target}
+end
+
+local function chooseNode(args)
+    if not valid(args.name) or not valid(args.before) then return {ok=false,error="节点选择无效，请刷新列表"} end
+    local group=selector(args.group)
+    if not group or group.now~=args.before then return {ok=false,error="当前选择已变化，请刷新节点"} end
+    if not contains(group.all,args.name) then return {ok=false,error="该节点不在此策略组"} end
+
+    local policy, plan
+    if args.activate==true then
+        policy=mode()
+        if not policy then return {ok=false,error="无法读取 OpenClash 当前模式"} end
+        local message
+        plan,message=activationPlan(args.group,args.name,policy)
+        if not plan then return {ok=false,error=message} end
+    end
+
+    local applied={}
+    local function set(name,before,desired)
+        local current=selector(name)
+        if not current or current.now~=before or not contains(current.all,desired) then return false end
+        if before==desired then return true end
+        local _,code=api("PUT","/proxies/"..enc(name),{name=desired})
+        local after=selector(name)
+        if code==200 or code==204 or (after and after.now==desired) then
+            applied[#applied+1]={name=name,before=before,desired=desired}
+        end
+        return after and after.now==desired
+    end
+    local function failed(message)
+        for i=#applied,1,-1 do
+            local item=applied[i]
+            local current=selector(item.name)
+            if current and current.now==item.desired and contains(current.all,item.before) then
+                api("PUT","/proxies/"..enc(item.name),{name=item.before})
+            end
+        end
+        return {ok=false,error=message}
+    end
+
+    if not set(args.group,args.before,args.name) then return failed("内核没有确认组内节点变更，请刷新后重试") end
+    if not plan then return {ok=true,now=args.name,unchanged=#applied==0} end
+    if policy=="direct" then return {ok=true,now=args.name,active=false,policy=policy} end
+    if plan.parent and not set(plan.parent,plan.before,plan.target) then
+        return failed("当前出口已变化，未能接入所选节点")
+    end
+    if mode()~=policy then return failed("OpenClash 运行模式已变化，请重新应用") end
+    local leaf,_,root=effective(policy)
+    if root~=plan.root or leaf~=plan.leaf then return failed("未能确认当前出口，请刷新后重试") end
+    return {ok=true,now=args.name,active=true,leaf=leaf,policy=policy}
+end
+local function native_provider(section)
+    local provider=section.mashiro_provider
+    if valid(provider) and not provider:find("[/?#@]") then return provider end
+end
+local function selectorList(values)
+    local result={}
+    for _,g in pairs(values or {}) do
+        if g.type=="Selector" and valid(g.name) and #result<200 then
+            result[#result+1]={name=g.name,now=g.now}
+        end
+    end
+    table.sort(result,function(a,b)return a.name<b.name end)
+    return result
+end
+local function state()
+    local subs,active={},(uci:get("openclash","config","config_path") or ""):match("([^/]+)$")
+    uci:foreach("openclash","config_subscribe",function(s)
+        local name=s.name
+        if valid(name) and #subs<128 and not name:find("[/\\?#]") then
+            local bare=name:gsub("%.ya?ml$","")
+            local oc=require("luci.openclash")
+            local schedule=oc.config_subscribe_schedule and oc.config_subscribe_schedule(s[".name"],uci) or
+                {auto_update=s.auto_update or uci:get("openclash","config","auto_update")}
+            local provider=native_provider(s)
+            local st=fs.stat("/etc/openclash/config/"..bare..".yaml") or fs.stat("/etc/openclash/config/"..bare..".yml")
+            local daily=schedule.mode=="0" and schedule.week=="*"
+            local interval=schedule.mode=="1" and tonumber(schedule.interval) or daily and 1440 or nil
+            subs[#subs+1]={name=provider or name,file=bare,provider=provider,group=provider,
+                quota_revision=st and table.concat({s[".name"],st.ino,st.mtime,st.size},":") or nil,
+                active=active==name or active==bare..".yaml" or active==bare..".yml",
+                auto_update=schedule.auto_update=="1",interval_min=interval,update_hour=daily and tonumber(schedule.hour) or nil}
+        end
+    end)
+    local online=running()
+    local policy=(online and mode()) or uci:get("openclash","config","proxy_mode") or "rule"
+    local leaf,scope,main,route,groups
+    if online then leaf,scope,main,route,groups=effective(policy) end
+    for _,item in ipairs(subs) do
+        if item.provider and contains(route or {},item.provider) then
+            for _,row in ipairs(subs) do row.active=(row==item) end
+            break
+        end
+    end
+    local guarded=fs.access("/usr/libexec/mashiro-subguard") and fs.access("/etc/mashiro-subguard/installed")
+    return {online=online,guarded=not not guarded,profile=active,policy=policy,leaf=leaf,scope=scope,main=main,route=route,
+        selectors=groups and next(groups) and selectorList(groups) or nil,
+        run_mode=uci:get("openclash","config","en_mode") or "",subs=subs}
+end
+local function quota_note(file)
+    if not valid(file) or file:find("[/\\?#]") or file=="." or file==".." then return {ok=false} end
+    local known=false
+    uci:foreach("openclash","config_subscribe",function(s)
+        if type(s.name)=="string" and s.name:gsub("%.ya?ml$","")==file then known=true end
+    end)
+    if not known then return {ok=false} end
+    local function plan()
+        local raw=fs.readfile("/etc/mashiro-glass/quota-plans.json")
+        local ok,plans=pcall(json.parse,raw or "")
+        local gb=ok and type(plans)=="table" and tonumber(plans[file])
+        if gb and gb>0 and gb<1e6 then return gb end
+    end
+    local notes=require "luci.model.mashiro_quota_notes"
+    local path="/etc/openclash/config/"..file
+    local first=notes.read(path..".yaml")
+    local result=(first and first.ok and first) or notes.read(path..".yml") or first or {ok=false}
+    result.plan_gb=plan()
+    return result
+end
+local function log_tail()
+    local path="/tmp/openclash.log"
+    local st=fs.lstat(path)
+    if not st or st.type~="reg" then return {ok=true,lines={}} end
+    local f=io.open(path,"rb");if not f then return {ok=false,error="日志暂不可读"} end
+    local offset=math.max(0,(f:seek("end") or 0)-16384)
+    f:seek("set",offset);local data=f:read(16384) or "";f:close()
+    if offset>0 then data=data:gsub("^[^\n]*\n","",1) end
+    local tail={}
+    for line in data:gmatch("[^\r\n]+") do
+        line=line:gsub("%c"," "):gsub("[%w+.-]+://[^%s\"<>]+","[链接]")
+        local low=line:lower()
+        if low:find("authorization",1,true) or low:find("password",1,true) or low:find("secret",1,true) or low:find("token",1,true) or low:find("api_key",1,true) or low:find("uuid",1,true) then
+            line="[凭据相关日志内容已隐去]"
+        else
+            line=line:gsub("%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x","[标识]")
+            line=line:gsub("[%w_+/=-]+",function(x)return #x>40 and "[已简化]" or x end)
+        end
+        local n=math.min(#line,420)
+        while n>0 and line:byte(n+1) and line:byte(n+1)>=128 and line:byte(n+1)<=191 do n=n-1 end
+        tail[#tail+1]=line:sub(1,n)..(n<#line and "…" or "")
+        if #tail>18 then table.remove(tail,1) end
+    end
+    return {ok=true,lines=tail}
+end
+local function node_details(names)
+    if #names==0 then return {} end
+    local file="/tmp/mashiro-telemetry/node-info.tsv"
+    local cfg=uci:get("openclash","config","config_path") or ""
+    if not cfg:match("^/etc/openclash/config/[^/]+%.ya?ml$") or cfg:find("[%c]") then return {} end
+    local stat=fs.stat(cfg)
+    if not stat or stat.type~="reg" then return {} end
+    local function read_cache()
+        local f=io.open(file,"r");if not f then return nil end
+        local path,stamp,size,ts=(f:read("*l") or ""):match("^([^\t]+)\t(%d+)\t(%d+)\t(%d+)$")
+        if path~=cfg or tonumber(stamp)~=stat.mtime or tonumber(size)~=stat.size or os.time()-tonumber(ts)>120 or tonumber(ts)>os.time()+2 then f:close();return nil end
+        local wanted,meta={},{};for _,name in ipairs(names) do wanted[name]=true end
+        for l in f:lines() do
+            local name,kind,address,port,transport,tls,sub,pref=l:match("^([^\t]+)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t?([^\t]*)$")
+            if name and wanted[name] then meta[name]={kind=kind,host=address,port=tonumber(port),net=transport,tls=tls,sub=sub,ip_preference=pref~="" and pref or nil};wanted[name]=nil end
+            if not next(wanted) then break end
+        end
+        f:close();return meta
+    end
+    local meta=read_cache()
+    if meta then return meta end
+    local available=tonumber((fs.readfile("/proc/meminfo") or ""):match("MemAvailable:%s*(%d+)"))
+    if available and available<131072 then return {} end
+    local quote=require("luci.util").shellquote
+    os.execute("/usr/bin/flock -w 1 /var/lock/mashiro-node-info.lock /usr/bin/timeout 6 /usr/bin/ruby /usr/share/mashiro-glass/node-info.rb "..quote(cfg).." >/dev/null 2>&1")
+    return read_cache() or {}
+end
+local internal={direct=true,reject=true,rejectdrop=true,pass=true,passrule=true,dns=true,compatible=true,selector=true,urltest=true,fallback=true,loadbalance=true,relay=true,smart=true}
+local probe_url="https://cp.cloudflare.com/generate_204"
+local function endpoint(p)
+    return type(p)=="table" and type(p.type)=="string" and type(p.all)~="table" and not internal[p.type:lower():gsub("[ %-]","")]
+end
+local function measure(name)
+    local d,c=api("GET","/proxies/"..enc(name).."/delay?url="..enc(probe_url).."&timeout=3000&expected=204")
+    local ms=type(d)=="table" and tonumber(d.delay)
+    if c==200 and ms and ms>0 then return {ok=true,ms=ms} end
+    return {ok=false,status=(c==504 or c==0) and "timeout" or "failed"}
+end
+local function execute(method,args)
+    if method=="state" then return state() end
+    if method=="logs" then return log_tail() end
+    if method=="quota_note" then
+        local note=quota_note(args.file)
+        if note.ok then
+            local ok,guard=pcall(require,"luci.model.openclash_subguard")
+            if ok and guard.empty_snapshot then note.native_empty=guard.empty_snapshot(args.file) end
+        end
+        return note
+    end
+    if not running() then return {ok=false,error="Mihomo 核心未运行"} end
+    if method=="refresh_provider" then
+        local provider
+        uci:foreach("openclash","config_subscribe",function(s)
+            if args.file==s.name then provider=native_provider(s) end
+        end)
+        if not provider then return {ok=false,error="该订阅没有关联的原生代理集"} end
+        local info, code=api("GET","/providers/proxies/"..enc(provider))
+        if code~=200 or not info or info.vehicleType~="File" then return {ok=false,error="仅支持重读本地代理集"} end
+        local _, rc=api("PUT","/providers/proxies/"..enc(provider))
+        if rc==200 or rc==204 then
+            fs.unlink("/tmp/mashiro-telemetry/node-info.tsv")
+            return {ok=true}
+        end
+        return {ok=false,error="OpenClash 配置已下载，原生代理集未能立即重读"}
+    end
+    if method=="probe_targets" then
+        local res,code=api("GET","/proxies")
+        if code~=200 or type(res)~="table" or type(res.proxies)~="table" then return {ok=false,error="无法读取完整线路列表"} end
+        local names={}
+        for name,p in pairs(res.proxies) do if valid(name) and endpoint(p) then names[#names+1]=name end end
+        table.sort(names)
+        local start=math.max(0,math.floor(tonumber(args.offset) or 0));local last=math.min(start+100,#names)
+        local items={};for i=start+1,last do items[#items+1]=names[i] end
+        return {ok=true,items=items,total=#names,next=last}
+    end
+    if method=="probe" then
+        if not valid(args.name) then return {ok=false,status="removed"} end
+        local p,rc=api("GET","/proxies/"..enc(args.name))
+        if rc~=200 or not endpoint(p) then return {ok=false,status="removed"} end
+        return measure(args.name)
+    end
+    if method=="groups" then
+        local res,code=api("GET","/group")
+        if code~=200 or type(res)~="table" then return {ok=false,error="无法读取本机策略组"} end
+        return {ok=true,groups=selectorList(res.proxies)}
+    end
+    if not valid(args.group) then return {ok=false,error="策略组无效"} end
+    if method=="last_delays" then
+        local res,code=api("GET","/proxies")
+        local all=type(res)=="table" and res.proxies
+        local g=type(all)=="table" and all[args.group]
+        if code~=200 or not g or g.type~="Selector" then return {ok=false} end
+        local needs_providers=false
+        for _,name in ipairs(g.all or {}) do
+            if not all[name] then needs_providers=true;break end
+        end
+        if needs_providers then
+            local response=api("GET","/providers/proxies")
+            for _,provider in pairs(response and response.providers or {}) do
+                if provider.vehicleType~="Compatible" then
+                    for _,node in ipairs(provider.proxies or {}) do
+                        if valid(node.name) and not all[node.name] then all[node.name]=node end
+                    end
+                end
+            end
+        end
+        local rows,refs,bytes={},{},0
+        for _,name in ipairs(g.all or {}) do
+            local leaf=name
+            for i=1,16 do
+                local p=all[leaf];if not p or type(p.all)~="table" or not valid(p.now) or p.now==leaf then break end
+                leaf=p.now
+            end
+            if leaf~=name then refs[name]=leaf;bytes=bytes+#name+#leaf+8 end
+            if bytes>46000 then break end
+            local e=all[leaf] and all[leaf].extra and all[leaf].extra[probe_url]
+            local last=e and e.history and e.history[#e.history]
+            if valid(name) and last and type(last.time)=="string" and #last.time<=48 and tonumber(last.delay) then
+                bytes=bytes+#name+95;if bytes>48000 then break end
+                rows[#rows+1]={name=name,ms=tonumber(last.delay),time=last.time}
+            end
+        end
+        return {ok=true,rows=rows,refs=refs}
+    end
+    if method=="choose" then
+        local lock=nixio.open("/var/lock/mashiro-selectors.lock","w","0600")
+        if not lock then return {ok=false,error="节点控制暂不可用"} end
+        if not lock:lock("tlock") then lock:close();return {ok=false,error="另一项节点应用正在进行"} end
+        local result=chooseNode(args)
+        lock:close()
+        return result
+    end
+    local group=selector(args.group)
+    if not group then return {ok=false,error="此组不可手动选择"} end
+    if method=="delay" then
+        if not valid(args.name) then return {ok=false,status="failed"} end
+        local member=false
+        for _,n in ipairs(group.all) do if n==args.name then member=true;break end end
+        if not member then return {ok=false,status="removed"} end
+        return measure(args.name)
+    end
+    if method=="choices" then
+        local offset=math.max(0,math.floor(tonumber(args.offset) or 0));local list={};local total=0
+        local term=type(args.query)=="string" and args.query:sub(1,120):lower() or ""
+        for _,name in ipairs(group.all) do
+            if valid(name) and (term=="" or name:lower():find(term,1,true)) then
+                total=total+1
+                if total>offset and #list<40 then list[#list+1]=name end
+            end
+        end
+        return {ok=true,items=list,details=node_details(list),now=group.now,total=total,next=math.min(total,offset+40)}
+    end
+    return {ok=false,error="策略组操作无效"}
+end
+if arg[1]=="list" then
+    print('{"state":{},"logs":{},"quota_note":{"file":""},"refresh_provider":{"file":""},"groups":{},"last_delays":{"group":""},"probe_targets":{"offset":0},"probe":{"name":""},"choices":{"group":"","offset":0,"query":""},"choose":{"group":"","name":"","before":"","activate":true},"delay":{"group":"","name":""}}')
+elseif arg[1]=="call" then
+    local ok,r=pcall(execute,arg[2],json.parse(io.read(4096) or "{}") or {})
+    print(json.stringify(ok and r or {ok=false,error="OpenClash 数据暂不可用"}))
+end
+

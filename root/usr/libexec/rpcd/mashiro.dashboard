@@ -1,0 +1,146 @@
+#!/usr/bin/ucode
+'use strict';
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import { statvfs } from 'luci.core';
+import { record, query, recent } from 'mashiro.archive';
+
+// rpcd starts this program only for an authenticated request. All methods are read-only.
+function line(path) {
+    let value = fs.readfile(path);
+    return value == null ? null : trim(value);
+}
+function number(path) {
+    let s = line(path);
+    return s != null && match(s, /^[0-9]+$/) ? int(s) : null;
+}
+// These identities stay valid for this recorder process across sample ticks.
+let bus=null, board=null, bootId=null, tempPath=null, lastPid=null, nextPidSearch=0;
+function snapshot() {
+    if (!bus) bus=connect();
+    let info = bus?.call('system', 'info', {});
+    if (!info) {
+        bus=connect();
+        info=bus?.call('system','info',{});
+        if (!info) die('ubus unavailable');
+    }
+    let cfg=cursor();
+    if (!board?.model) board=bus.call('system','board',{}) || {};
+    if (!bootId) bootId=line('/proc/sys/kernel/random/boot_id');
+    let cpu = { total: 0, idle: 0, cores: 0, temp: null };
+    for (let row in split(line('/proc/stat') || '', '\n')) {
+        if (match(row, /^cpu[0-9]+ /)) cpu.cores++;
+        if (!match(row, /^cpu /)) continue;
+        let fields = split(trim(row), /[ \t]+/);
+        for (let i = 1; i <= 8; i++) cpu.total += int(fields[i] || 0);
+        cpu.idle = int(fields[4]) + int(fields[5] || 0);
+        cpu.parts=[int(fields[1])+int(fields[2]),int(fields[3])+int(fields[6]||0)+int(fields[7]||0),int(fields[5]||0),int(fields[4]),int(fields[8]||0)];
+    }
+    if (!tempPath) {
+        for (let zone in fs.glob('/sys/class/thermal/thermal_zone*/type')) {
+            if (match(line(zone) || '', /^(cpu|soc)[_-]thermal$/)) {
+                tempPath=replace(zone,/type$/,'temp');break;
+            }
+        }
+    }
+    if (tempPath) {
+        let raw=number(tempPath);
+        if (raw!=null && raw<150000) cpu.temp=raw/1000.0;
+        if (raw==null) tempPath=null;
+    }
+    let volumes = {};
+    let mounts=fs.readfile('/proc/mounts') || '';
+    for (let path in ['/','/rom','/overlay','/opt']) {
+        if (index(mounts,' '+path+' ')<0) continue;
+        let m=statvfs(path);
+        if (m?.blocks>0) volumes[path]={size:m.bsize*m.blocks,used:m.bsize*(m.blocks-m.bfree),available:m.bsize*m.bavail};
+    }
+    // Avoid adding a USB drive to the capacity of an unrelated system disk.
+    let sameDisk=!!match(mounts,/(^|\n)\/dev\/mmcblk0p[0-9]+ \/opt /);
+    let networks = {};
+    for (let name in ['lan','wan']) {
+        let net = bus.call('network.interface.' + name, 'status', {}) || {};
+        let dev = net.l3_device || net.device;
+        let netarg = { up:net.up == true, device:dev, proto:net.proto, ip:net['ipv4-address']?.[0]?.address, mask:net['ipv4-address']?.[0]?.mask, dns:net['dns-server'] || [], gateway:null, speed:null, rx:null, tx:null };
+        for (let r in net.route || []) {
+            if (r.target == '0.0.0.0' && r.mask == 0) { netarg.gateway=r.nexthop; break; }
+        }
+        if (dev && match(dev,/^[A-Za-z0-9_.:@-]{1,30}$/)) {
+            let base='/sys/class/net/' + dev + '/statistics/';
+            netarg.rx = number(base + 'rx_bytes'); netarg.tx = number(base + 'tx_bytes');
+            if (name=='wan') netarg.speed=number('/sys/class/net/'+dev+'/speed');
+        }
+        networks[name] = netarg;
+    }
+    let radios = [], wstate=bus.call('network.wireless','status',{}) || {};
+    cfg.foreach('wireless','wifi-device',function(d) {
+        let name=d['.name'], state=wstate[name];
+        let aps=[];
+        cfg.foreach('wireless','wifi-iface',function(ap) {
+            if (ap.device==name && ap.mode=='ap') push(aps,{ id:ap['.name'], ssid:ap.ssid, enabled:ap.disabled!='1' });
+        });
+        push(radios,{ id:name, band:d.band || name, channel:d.channel || 'auto', enabled:d.disabled!='1', up:state ? state.up == true : null, aps:aps });
+    });
+    // Read process counters only. Never request the core's unbounded connection list.
+    let core = { installed:!!(fs.stat('/etc/openclash/core/clash_meta') || fs.stat('/tmp/etc/openclash/core/clash_meta')), running:false, rss:null, ticks:null, threads:null, instance:null };
+    let ids=[];
+    if (lastPid && index(fs.readlink('/proc/'+lastPid+'/exe') || '', '/openclash/')>=0) ids=[lastPid];
+    else if(lastPid || info.uptime>=nextPidSearch) {
+        lastPid=null;nextPidSearch=info.uptime+3;
+        let f=fs.popen('/bin/pidof clash clash_meta mihomo 2>/dev/null','r');
+        if(f){ids=split(trim(f.read(128)||''),/[ \t]+/);f.close();}
+    }
+    for (let id in ids) {
+        if (!match(id,/^[0-9]+$/)) continue;
+        let proc='/proc/'+id+'/', exe=fs.readlink(proc+'exe') || '';
+        if (index(exe,'/openclash/') < 0 && index(line(proc+'cmdline') || '', '/etc/openclash') < 0) continue;
+        let st=line(proc+'stat'), mem=match(line(proc+'status') || '', /VmRSS:\s*([0-9]+)\s*kB/);
+        if (!st) continue;
+        lastPid=id;
+        let fields=split(replace(st,/^[0-9]+ \(.*\) /,''),' ');
+        core={installed:true,running:true,rss:mem ? int(mem[1])*1024 : null,ticks:int(fields[11])+int(fields[12]),threads:int(fields[17]),instance:id+'-'+fields[19]};
+        break;
+    }
+    let ram=info.memory || {}, pressure=match(line('/proc/pressure/memory') || '', /some avg10=([0-9.]+)/);
+    return {
+        arch:board.release?.target || board.arch_name, host:line('/proc/sys/kernel/hostname')||board.hostname, model:board.model, release:board.release?.description, kernel:board.kernel,
+        uptime:info.uptime, monotime:+split(line('/proc/uptime')||'0',' ')[0], epoch:time(), boot:bootId, cpu:cpu,
+        ram:{total:ram.total,available:ram.available,free:ram.free,cached:ram.cached,swapTotal:info.swap?.total,swapFree:info.swap?.free,pressure:pressure ? +pressure[1] : null},
+        volumes:volumes, emmc:sameDisk ? number('/sys/block/mmcblk0/size') * 512 : null, emmcModel:line('/sys/block/mmcblk0/device/name'), networks:networks,
+        radios:radios, clash:core, conntrack:number('/proc/sys/net/netfilter/nf_conntrack_count'),
+        conntrackLimit:number('/proc/sys/net/netfilter/nf_conntrack_max')
+    };
+}
+function settings() {
+    let c=cursor(), system=null, dhcp=null;
+    c.foreach('system','system',function(s) {
+        if (!system) system={id:s['.name'],hostname:s.hostname};
+    });
+    c.foreach('dhcp','dhcp',function(d) {
+        if (d.interface=='lan' && !dhcp) dhcp={id:d['.name'], start:d.start, limit:d.limit, lease:d.leasetime, enabled:d.ignore!='1'};
+    });
+    let initial=null, data=line('/usr/share/mashiro-glass/baseline.json');
+    if (data) { try { initial=json(data); } catch (e) {} }
+    let partitions=[];
+    for(let path in sort(fs.glob('/sys/class/block/mmcblk0p*/uevent')||[])){
+        let attr=line(path)||'',label=match(attr,/PARTNAME=([^\n]+)/),idx=match(attr,/PARTN=([0-9]+)/);
+        if(label && idx)push(partitions,{index:int(idx[1]),name:label[1],size:number(replace(path,/uevent$/,'size'))*512});
+    }
+    return {partitions:partitions,system:system,dhcp:dhcp,initial:initial,oc:{log:c.get('openclash','config','log_level'),loader:c.get('openclash','config','geodata_loader'),mode:c.get('openclash','config','operation_mode')},offload:c.get('firewall','@defaults[0]','flow_offloading_hw')};
+}
+if (ARGV[0]=='list') print('{"snapshot":{},"settings":{},"history":{"start":0,"end":0}}\n');
+else if (ARGV[0]=='record') record(snapshot);
+else if (ARGV[0]=='call' && ARGV[1]=='snapshot') {
+    let data=recent();
+    if (data) print(data);
+    else {
+        let s=snapshot();s.series=[];s.archive={status:'记录器未就绪',last:null};
+        print(sprintf('%J\n',s));
+    }
+}
+else if (ARGV[0]=='call' && ARGV[1]=='history') {
+    let input=json(fs.stdin.read(4096)||'{}'); print(sprintf('%J\n',query(input)));
+}
+else if (ARGV[0]=='call' && ARGV[1]=='settings') print(sprintf('%J\n',settings()));
+else exit(2);

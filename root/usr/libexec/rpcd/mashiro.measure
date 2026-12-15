@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+    list) printf '%s\n' '{"status":{"kind":"","id":"","cursor":0,"group":""},"start_nodes":{"profile":"","group":""},"stop_nodes":{"id":""},"start_wan":{"mode":"","region":""},"stop_wan":{"id":""}}' ;;
+    call) if [ "$2" = start_nodes ]; then exec /usr/libexec/mashiro-node-check --rpc; fi
+          exec /usr/libexec/mashiro-measure rpc "$2" ;;
+esac

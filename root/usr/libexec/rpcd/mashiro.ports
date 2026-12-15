@@ -1,0 +1,61 @@
+#!/usr/bin/ucode
+'use strict';
+import * as fs from 'fs';
+import { connect } from 'ubus';
+function text(path) {let f=fs.open(path,'r');if(!f)return null;let s=trim(f.read(128)||'');f.close();return s;}
+function ports() {
+    let bus=connect(), nodes={}, result=[], limited=false, endpoints={};
+    function cmd(fixed){
+        let pipe=fs.popen(fixed+' 2>/dev/null','r');if(!pipe)return [];
+        let s=pipe.read(262145)||'';pipe.close();
+        if(length(s)>262144){limited=true;return [];}
+        try{return json(s)||[];}catch(e){return [];}
+    }
+    function port(id,name) {
+        let base='/sys/class/net/'+id+'/',carrier=text(base+'carrier'),speed=int(text(base+'speed')||0);
+        let p={device:id,label:name,up:carrier=='1',speed:speed>0?speed:null,duplex:text(base+'duplex'),mac:text(base+'address'),hosts:[]};
+        nodes[id]=p;push(result,p);return p;
+    }
+    let wan=bus.call('network.interface.wan','status',{})||{};
+    let eth=wan.device||wan.l3_device;
+    if(eth&&match(eth,/^[a-zA-Z0-9_.:@-]{1,24}$/))port(eth,'WAN');
+    for(let n in sort(fs.lsdir('/sys/class/net')||[]))if(match(n,/^lan[0-9]{1,2}$/))port(n,uc(n));
+    function endpoint(mac){
+        mac=lc(mac||'');
+        if(!match(mac,/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/))return null;
+        if(!endpoints[mac]){
+            if(length(keys(endpoints))>=384){limited=true;return null;}
+            endpoints[mac]={mac:mac,ips:[],name:null,port:null,source:null};
+        }
+        return endpoints[mac];
+    }
+    function addIP(e,ip){if(e&&ip&&length(e.ips)<6&&index(e.ips,ip)<0)push(e.ips,ip);}
+    for(let row in cmd('/usr/sbin/bridge -j fdb show br br-lan')){
+        let p=nodes[row.ifname];
+        if(!p || !p.up || row.master!='br-lan'||row.state=='permanent'||row.mac==p.mac)continue;
+        let e=endpoint(row.mac);if(e){e.port=p.device;e.source='FDB';}
+    }
+    let gateway=null; for(let route in wan.route||[])if(route.target=='0.0.0.0'&&route.mask==0){gateway=route.nexthop;break;}
+    let lan=bus.call('network.interface.lan','status',{})||{},br=lan.device||'br-lan';
+    for(let dev in [br,eth]){
+        if(!dev||!match(dev,/^[a-zA-Z0-9_.:@-]{1,24}$/))continue;
+        for(let n in cmd('/usr/bin/ip -j neigh show dev '+dev)){
+            if(dev==eth && n.dst!=gateway)continue;
+            if(!n.lladdr || index(n.state||[],'FAILED')>=0 || index(n.state||[],'INCOMPLETE')>=0)continue;
+            let e=endpoint(n.lladdr);if(!e)continue;
+            if(dev==eth&&nodes[eth]?.up){e.port=eth;e.source='邻居表';}
+            addIP(e,n.dst);
+        }
+    }
+    let leases=bus.call('luci-rpc','getDHCPLeases',{family:4})?.dhcp_leases||[];
+    for(let lease in leases){
+        let e=endpoint(lease.macaddr||lease.mac);if(!e)continue;
+        addIP(e,lease.ipaddr);if(lease.hostname&&lease.hostname!='*')e.name=substr(lease.hostname,0,80);
+    }
+    for(let id,e in endpoints)if(e.port && nodes[e.port])push(nodes[e.port].hosts,e);
+    return {ports:result,limited:limited,at:time()};
+}
+if(ARGV[0]=='list')print('{"list":{}}\n');
+else if(ARGV[0]=='call'&&ARGV[1]=='list')print(sprintf('%J\n',ports()));
+else exit(2);
+

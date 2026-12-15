@@ -1,0 +1,55 @@
+{
+  "luci-app-mashiro-glass": {
+    "description": "Read router dashboard measurements and non-secret settings",
+    "read": {
+      "ubus": {
+        "mashiro.dashboard": [
+          "snapshot",
+          "settings",
+          "history"
+        ],
+        "mashiro.ports": [
+          "list"
+        ],
+        "mashiro.measure": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "mashiro.measure": ["start_wan", "stop_wan"]
+      }
+    }
+  },
+  "luci-app-mashiro-proxy": {
+    "description": "Read local OpenClash metadata and control manually selectable groups",
+    "read": {
+      "ubus": {
+        "mashiro.proxy": [
+          "state",
+          "groups",
+          "choices",
+          "quota_note",
+          "logs",
+          "last_delays",
+          "probe_targets"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "mashiro.proxy": [
+          "choose",
+          "refresh_provider",
+          "delay",
+          "probe"
+        ],
+        "mashiro.measure": [
+          "start_nodes",
+          "stop_nodes"
+        ]
+      }
+    }
+  }
+}

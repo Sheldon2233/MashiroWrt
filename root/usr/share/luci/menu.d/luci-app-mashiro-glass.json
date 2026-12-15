@@ -1,0 +1,39 @@
+{
+  "admin/status/glass": {
+    "title": "玻璃总览",
+    "order": 0,
+    "action": {
+      "type": "view",
+      "path": "mashiro/dusk"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-mashiro-glass"
+      ]
+    }
+  },
+  "admin/status/glass/lite": {
+    "action": {
+      "type": "function",
+      "module": "mashiro.lite",
+      "function": "page"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-mashiro-glass"
+      ]
+    }
+  },
+  "admin/status/glass/lite/sample": {
+    "action": {
+      "type": "function",
+      "module": "mashiro.lite",
+      "function": "sample"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-mashiro-glass"
+      ]
+    }
+  }
+}

@@ -1,0 +1,154 @@
+//@@ plant-vs
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+struct PlantVertex{vec4 clip;vec3 color;vec4 info;};
+// A real depth-tested, two-sided lamina. Rachises and five blade shapes share
+// one indexed mesh. Changing the basis changes the leaf's position in 3-D.
+@@VERTEX@@
+layout(location=0)in vec2 param;layout(location=1)in vec4 b;layout(location=2)in vec4 a;layout(location=3)in vec4 w;layout(location=4)in vec4 c;layout(location=5)in vec4 g;
+out vec3 pc;out vec4 pi;
+void main(){PlantVertex p=plantVertex(param,b,a,w,c,g);gl_Position=vec4(p.clip.xy,p.clip.z*2.-p.clip.w,p.clip.w);pc=p.color;pi=p.info;}
+//@@ plant-fs
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+@@PIXEL@@
+in vec3 pc;in vec4 pi;out vec4 pixel;
+void main(){pixel=leafPixel(pc,pi);}
+//@@ sky
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA;
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+@@ART@@
+@@SKY@@
+void main(){pixel=sky(uv);}
+//@@ far-under
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+void main(){pixel=vec4(sharpAt(uv).rgb,1.);}
+//@@ near-under
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+@@ART@@
+@@SKY@@
+@@LAYERS@@
+void main(){pixel=vec4(rearLayers(uv).rgb,1.);}
+//@@ assemble
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+@@ART@@
+@@SKY@@
+@@LAYERS@@
+void main(){pixel=forest(uv);}
+//@@ animate-rear
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+@@ART@@
+@@SKY@@
+@@LAYERS@@
+void main(){pixel=vec4(forest(uv).rgb,1.);}
+//@@ blur
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+
+@@BLUR@@
+void main(){pixel=downsample(uv);}
+//@@ raw
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+void main(){pixel=vec4(sharpAt(uv).rgb,1.);}
+//@@ panel-vs
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+layout(location=0)in vec4 box;layout(location=1)in vec4 sceneBox;layout(location=2)in vec4 localBox;layout(location=3)in vec4 shape;
+out vec2 surf,localPt;out vec4 panelShape;
+void main(){vec2 q=vec2(gl_VertexID&1,(gl_VertexID>>1)&1);vec2 xy=box.xy+q*box.zw;gl_Position=vec4(xy.x*2.-1.,1.-xy.y*2.,0.,1.);surf=sceneBox.xy+q*sceneBox.zw;localPt=localBox.xy+q*localBox.zw;panelShape=shape;}
+//@@ panel-fs
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+@@COVERAGE@@
+in vec2 surf,localPt;in vec4 panelShape;out vec4 pixel;
+void main(){float opacity=cardCoverage(localPt,panelShape);if(opacity<.002)discard;pixel=vec4(sharpAt(surf).rgb,opacity);}
+//@@ glass
+#version 300 es
+precision highp float;
+uniform vec4 motion,view,breeze;
+in vec2 uv;out vec4 pixel;
+uniform sampler2D scene,levelA,levelB,levelC,levelD;
+vec2 sceneSize(){return vec2(textureSize(scene,0));}
+vec4 sharpAt(vec2 p){return texture(scene,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
+// Dry, depth-aware blur glass. Bare pixels use the antialiased 3-D colour directly.
+@@GLASS@@
+void main(){vec2 dims=vec2(view.x*view.w,view.w);pixel=vec4(cardGlass(uv,uv*dims,vec4(dims,7.,20.),dims),1.0);}
