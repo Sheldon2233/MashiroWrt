@@ -8,7 +8,7 @@ ImmortalWrt · LuCI / Argon · WebGPU / WebGL 2 · 简体中文
 
 **龙物 S20 系列已实机验证**　·　测试机型 CLX S20P（ARM64）
 
-[**下载安装包**](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v0.1.0)　·　[安装与卸载](docs/install.md)　·　[性能与架构](#一次采样多处查看)　·　[可选扩展](docs/extensions.md)
+[**下载 1.1**](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.1.0)　·　[安装与卸载](docs/install.md)　·　[性能与架构](#一次采样多处查看)　·　[可选扩展](docs/extensions.md)
 
 <img src="docs/day-night.png" alt="同一时刻的 MashiroWrt 仪表盘，斜线左侧为白天，右侧为夜晚" width="100%">
 
@@ -19,6 +19,8 @@ ImmortalWrt · LuCI / Argon · WebGPU / WebGL 2 · 简体中文
 </div>
 
 直播偶尔停顿时，先看看 WAN 下行是否突然跌落，再看 LAN 发送和 CPU 是否在同一秒发生变化。把指针移到曲线上，虚线、圆点和时间戳会标出那一刻的读数。想追溯昨晚的波动，可以把单张图切到历史区间，让另外三张继续走实时数据。
+
+1.1 把日夜光影收进页头的留白里。桌面首屏并列四张读数卡，手机用两列，图表和工具在下方顺序展开。
 
 ## 往下滚，四张卡片还在原处
 
@@ -33,6 +35,10 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 新设备接入后，先看哪个网口亮起、协商到了多少速率。再看右侧拓扑，找到对应终端，点击地址旁的图标就能复制 IP 或 MAC。
 
 ![各端口连接状态、终端地址和上下游拓扑](docs/network-day.png)
+
+选中网口、策略、筛选项或导航项时，控件以柔和彩色底和呼吸灯显示当前选择。网口灯的颜色对应链路速率。
+
+![在 2.5 Gbps 和 1 Gbps 网口之间切换](docs/port-selection.gif)
 
 ### OpenClash · 一个策略组的一次测速
 
@@ -50,13 +56,13 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 | :---: | :---: |
 | [![日间完整仪表盘](docs/full-day.png)](docs/full-day.png) | [![夜间完整仪表盘](docs/full-night.png)](docs/full-night.png) |
 
-### 常用配置与轻量总览
+### 常用配置与存储
 
-| 统一管理无线、DHCP 和采样设置 | 在小屏上常开四组曲线 |
+| 统一管理无线、DHCP 和采样设置 | 查看容量构成与物理分区 |
 | :---: | :---: |
-| [![常用配置](docs/settings.png)](docs/settings.png) | [![夜间轻量总览](docs/lite-dark.png)](docs/lite-dark.png) |
+| [![常用配置](docs/settings.png)](docs/settings.png) | [![存储空间与分区](docs/storage.png)](docs/storage.png) |
 
-[存储与分区详情](docs/storage.png)　·　[日间轻量总览](docs/lite-light.png)　·　[夜间接口与拓扑](docs/network-night.png)
+[夜间常用配置](docs/settings-night.png)　·　[夜间接口与拓扑](docs/network-night.png)
 
 ## 读图指南
 
@@ -66,18 +72,17 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 | 内存为什么看起来占满了 | 分开看已用、可回收估算与空闲内存，再对照进程 RSS 和历史曲线。 |
 | 家里的 Wi-Fi 是否在工作 | 在无线控制条查看各频段状态，也可从常用配置页提交更改。保存和应用通过 LuCI 完成。 |
 | 哪条线路响应更快 | 在 OpenClash 面板选中策略组，按延迟排序，查看并发探测结果及 IPv6 HTTPS 标签。 |
-| 只想把状态页常开在小屏幕上 | 选择轻量总览。它显示四个读数和最近一分钟的曲线，隐藏标签页后暂停轮询。 |
 
 ## 快速上手
 
-**龙物 S20 系列**的实机验证环境为 CLX S20P、ImmortalWrt 25.12 Snapshot、ucode LuCI 与 Argon。已在该设备上检查完整仪表盘、轻量总览、实时采样和页面交互。其他 S20 变体及 x86_64 设备请先核对架构、主题模板与依赖。[完整安装指南](docs/install.md)
+**龙物 S20 系列**的实机验证环境为 CLX S20P、ImmortalWrt 25.12 Snapshot、ucode LuCI 与 Argon。其他 S20 变体及 x86_64 设备请先核对架构、主题模板与依赖。[完整安装指南](docs/install.md)
 
 | `uname -m` | 下载 |
 | --- | --- |
-| `aarch64` 或 `arm64` | [ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v0.1.0/MashiroWrt-linux-arm64.tar.gz) |
-| `x86_64` | [AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v0.1.0/MashiroWrt-linux-amd64.tar.gz) |
+| `aarch64` 或 `arm64` | [ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.1.0/MashiroWrt-linux-arm64.tar.gz) |
+| `x86_64` | [AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.1.0/MashiroWrt-linux-amd64.tar.gz) |
 
-安装后，登录 LuCI 并打开 `/cgi-bin/luci/admin/status/glass`。侧栏的「全部 LuCI 功能」通往原生界面。轻量页可以单独收藏，路径是 `/cgi-bin/luci/admin/status/glass/lite`。
+安装后，登录 LuCI 并打开 `/cgi-bin/luci/admin/status/glass`。侧栏的「全部 LuCI 功能」通往原生界面。
 
 ## 一次采样，多处查看
 
@@ -85,7 +90,6 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 | --- | --- |
 | 一个采样器读取系统和接口计数器，原子替换内存快照。多个标签页共享数据。 | 曲线绘制、卡片动画和拓扑交互。滚动过程中无需逐帧访问路由器。 |
 | 默认约每 3 秒采样一次。低内存时延长间隔。独立挂载的可写 `/opt` 可保存约 24 小时历史。 | 蕨园由实例化叶片和多层景深组成。浏览器支持时使用独立 Worker 和 OffscreenCanvas 绘制。 |
-| 轻量页启动时预压缩到 tmpfs，沿用 LuCI 登录和访问权限。 | 轻量页每 5 秒读取一次快照，复用已有采样，绕开完整的 3D 渲染链。 |
 
 **一次开发实测**　同一台四核 ARM64 路由器，桌面 Chrome 模拟 390 × 844 视口，登录后各测两次。表中记录从导航到首屏读数出现的耗时和打开阶段最高一秒的整机 CPU 使用率。测试机启用了可选的 LuCI 功能缓存。
 
@@ -93,7 +97,6 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 | --- | ---: | ---: |
 | 优化前 | 1.63–1.64 秒 | 24.8–26.7% |
 | 优化后 | 0.52–0.61 秒 | 5.5% |
-| 轻量总览 | 0.13–0.16 秒 | 2.0–4.5% |
 
 这些数字来自开发环境，当前发布包经过通用化处理。无线延迟、插件版本、浏览器和设备都会影响实际表现。
 
@@ -113,7 +116,7 @@ python3 tools/build.py all
 
 | 目录 | 内容 |
 | --- | --- |
-| [root](root/) | LuCI 视图、主题、RPC 适配器、权限、采样器和轻量页 |
+| [root](root/) | LuCI 视图、主题、RPC 适配器、权限和采样器 |
 | [measure](measure/) | Go 测量程序、历史聚合、节点延迟与 IPv6 探测 |
 | [shaders](shaders/) | 叶片、天空、玻璃采样及 WebGPU / WebGL 着色器模板 |
 | [subguard](subguard/) | 可选 OpenClash 源码适配、限额和本地用量读取 |

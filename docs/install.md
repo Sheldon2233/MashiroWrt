@@ -1,12 +1,12 @@
 # 在 ImmortalWrt 上安装 MashiroWrt
 
-[返回首页](../README.md) · [发布与校验文件](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v0.1.0) · [可选扩展](extensions.md)
+[返回首页](../README.md) · [发布与校验文件](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.1.0) · [可选扩展](extensions.md)
 
 这是通过 SSH 安装的 LuCI 界面包。请使用已有的 ImmortalWrt 系统。首次安装会备份 Argon 的页头和 LuCI 菜单，将仪表盘设为默认入口，安装 RPC 权限及采样服务。
 
 ## 1 · 确认环境
 
-**已验证适配龙物 S20 系列，实测机型为 CLX S20P（ARM64）。** 实机运行 ImmortalWrt 25.12 Snapshot、ucode LuCI 和 Argon，已验证完整仪表盘、轻量总览、实时采样及面板交互。此记录对应开发设备，其他 S20 变体仍需分别验证。x86_64 提供交叉编译包。
+**已验证适配龙物 S20 系列，实测机型为 CLX S20P（ARM64）。** 实机运行 ImmortalWrt 25.12 Snapshot、ucode LuCI 和 Argon。其他 S20 变体仍需分别验证。x86_64 提供交叉编译包。
 
 不同固件会调整主题文件和依赖包名，请以路由器上的检查结果为准。先在 LuCI「系统 → 备份与升级」导出自己的备份，留在本地。安装期间保持 SSH 可用。
 
@@ -29,7 +29,7 @@ ucode -e 'import { statvfs } from "luci.core"; import { connect } from "ubus"; p
 
 ## 2 · 下载并核对校验值
 
-下面以 ARM64 为例。可在电脑上下载对应的压缩包和 [SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v0.1.0/SHA256SUMS)，用 SCP 上传到路由器的 `/tmp`。也可以在路由器上直接运行以下脚本。需要具备 HTTPS 和有效的 CA 证书。
+可在电脑上下载对应的压缩包和 SHA-256 清单，用 SCP 上传到路由器的 `/tmp`。也可以在路由器上直接运行以下脚本，需要具备 HTTPS 和有效的 CA 证书。[SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.1.0/SHA256SUMS)
 
 ```sh
 set -e
@@ -40,7 +40,7 @@ case "$(uname -m)" in
 esac
 cd /tmp
 pkg="MashiroWrt-linux-$arch.tar.gz"
-base=https://github.com/Sheldon2233/MashiroWrt/releases/download/v0.1.0
+base=https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.1.0
 wget -O "$pkg" "$base/$pkg"
 wget -O SHA256SUMS "$base/SHA256SUMS"
 expected=$(awk -v name="$pkg" '$2==name {print $1}' SHA256SUMS)
@@ -61,17 +61,24 @@ sh "$stage/install.sh"
 ubus call mashiro.dashboard snapshot | jsonfilter -e '@.cpu.cores' -e '@.ram.available'
 ```
 
-安装器会重载 rpcd。若浏览器会话失效，重新登录 LuCI。点击「状态仪表盘」或「轻量总览」，检查时间和曲线是否随采样刷新。临时安装目录和下载包位于 RAM 文件系统，重启时清理。
+首次安装会重载 rpcd。若浏览器会话失效，重新登录 LuCI。打开仪表盘，检查时间和曲线是否随采样刷新。临时安装目录和下载包位于 RAM 文件系统，重启时清理。
 
 | 入口 | 路径 |
 | --- | --- |
 | 完整仪表盘 | `/cgi-bin/luci/admin/status/glass` |
-| 轻量总览 | `/cgi-bin/luci/admin/status/glass/lite` |
 | 原生总览 | `/cgi-bin/luci/admin/status/overview?mashiro_native=1` |
 
 ## 4 · 升级与卸载
 
-更新时先卸载已安装的可选源码扩展，再使用与设备匹配的新包重复校验和安装。脚本保留首次安装前的主题备份。若自行修改过 Argon 或 LuCI 模板，请先将修改备份到电脑。
+已有 MashiroWrt 时，可以在完成第 2 节的校验后，仅更新 1.1 的界面文件。这个方式沿用已安装的 RPC、采样器及 OpenClash 扩展，并移除旧版轻量总览入口。脚本保留首次安装前的主题备份。
+
+```sh
+stage=$(mktemp -d /tmp/mashiro-install.XXXXXX)
+tar -xzf "$pkg" -C "$stage"
+sh "$stage/install.sh" --assets-only
+```
+
+卸载仪表盘时运行以下命令。
 
 ```sh
 sh /etc/mashiro-glass/uninstall.sh

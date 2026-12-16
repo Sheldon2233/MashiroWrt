@@ -72,7 +72,7 @@ function charts({el,button,card,notify}){
     for(const [k,title] of Object.entries({wan:'WAN 流量',lan:'LAN 流量',resources:'CPU / RAM',temp:'处理器温度'})){
         const select=el('select','mg-chart-time');select.setAttribute('aria-label',title+'时间范围');
         for(const [n,label] of rangeOptions){const o=el('option','',label);o.value=String(n);select.append(o);}
-        const chartStyle={wan:['globe','info'],lan:['port','pos'],resources:['cpu','info'],temp:['bolt','warn']}[k];
+        const chartStyle={wan:['globe','pos'],lan:['port','info'],resources:['activity','violet'],temp:['thermometer','warn']}[k];
         const d=card(title,kit.selectWrap(select,'mg-range-control'),{icon:chartStyle[0],tone:chartStyle[1]});
         d.classList.add('mg-trend','mg-trend-v4');d.id='mg-trend-'+k;d.tabIndex=-1;
         const legend=el('div','mg-small-legend'),values=[];
@@ -100,6 +100,7 @@ function portPanel({el,button,chip,card,onPorts}){
     const hint=el('p','mg-caption'),body=el('div','mg-endpoints'),controls=el('div','mg-port-controls');
     let selected='', stamp=0, busy=false, state=null, signature='';
     const all=button('全部接口','mg-action',()=>{selected='';render();});
+    all.setAttribute('aria-pressed','true');
     const copied=el('span','mg-copy-feedback');copied.setAttribute('role','status');copied.setAttribute('aria-live','polite');
     let copyID=0,copyTimer=0,previousButton=null;
     function address(text,type){
@@ -128,6 +129,7 @@ function portPanel({el,button,chip,card,onPorts}){
     }
     function render(){
         if(!state)return;const focused=buttons.contains(document.activeElement)?document.activeElement.dataset.port:null;
+        all.setAttribute('aria-pressed',String(!selected));
         buttons.replaceChildren();body.replaceChildren();
         for(const p of state.ports){
             const b=kit.portButton(p,p.device===selected,()=>{selected=selected===p.device?'':p.device;render();});

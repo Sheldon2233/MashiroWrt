@@ -19,16 +19,16 @@ header .container{display:flex;align-items:center}.flex1{flex:1}header{padding:1
 .main-right>main>.container{padding:14px 20px 30px}h1,h2,h3,p{margin:0}button{font:inherit;cursor:pointer}
 @media(max-width:768px){.main-left{display:none}}</style>
 <link id="mashiro-assets" rel="stylesheet" href="/mashiro/glass.css">
+<link id="mashiro-canopy" rel="stylesheet" href="/mashiro/canopy.css">
 <body class="logged-in" data-page="admin-status-glass"><div class="main"><div class="main-left" id="mainmenu"></div>
-<div class="main-right"><header><div class="fill"><div class="container"><div class="flex1"></div><div class="header-actions"></div></div></div></header>
+<div class="main-right"><header class="bg-primary"><div class="fill"><div class="container"><div class="flex1"><button class="showSide" aria-label="菜单"></button></div><div class="header-actions">
+<div id="argon-appearance" data-mode="light"><button class="argon-appearance-trigger" type="button" aria-label="主题外观" title="主题外观"></button>
+<div id="argon-appearance-options" class="argon-appearance-panel" hidden></div></div></div></div></div></header>
 <main id="maincontent"><div class="container"><div id="view"></div></div></main></div></div></body></html>"""
 
 
 def serve(route):
     path = route.request.url.removeprefix(ORIGIN)
-    if path == '/lite':
-        return route.fulfill(content_type='text/html; charset=utf-8',
-            body=(ROOT/'root/usr/share/mashiro-glass/lite.html').read_text('utf8'))
     if path == '/':
         return route.fulfill(content_type='text/html; charset=utf-8', body=SHELL)
     file = (WEB / path.split('?')[0].lstrip('/')).resolve()
@@ -44,7 +44,7 @@ def settle(page, ms=350):
 
 def theme(page, mode):
     page.emulate_media(color_scheme=mode)
-    page.evaluate("mode => document.documentElement.dataset.argonMode=mode", mode)
+    page.evaluate("mode => window.setDemoMode(mode)", mode)
     settle(page, 850)
     page.evaluate("""async()=>{
         for(const animation of document.getAnimations()){
@@ -102,6 +102,20 @@ def motion(page, name):
     page.evaluate("document.querySelector('.main-right').scrollTop=0")
     settle(page,450)
 
+def port_motion(page, name):
+    """Show the live port light and the selected port in the same recording."""
+    row=page.locator('.mg-jacks')
+    first=row.locator('[data-port="lan1"]')
+    second=row.locator('[data-port="lan2"]')
+    frames=[]
+    for port in (first, second, second):
+        port.evaluate("button => button.click()")
+        for _ in range(12):
+            page.wait_for_timeout(115)
+            frames.append(Image.open(io.BytesIO(row.screenshot())).convert('RGB'))
+    assert first.get_attribute('aria-pressed')=='false'
+    frames[0].save(DOC/name,save_all=True,append_images=frames[1:],duration=155,loop=0,optimize=True)
+
 
 def cover(browser):
     # Composite the two offline renders in CSS at identical physical coordinates.
@@ -123,7 +137,6 @@ def render(page):
     page.goto(ORIGIN+'/')
     page.evaluate((ROOT/'tools/demo.js').read_text('utf8'))
     page.wait_for_function("document.querySelector('.mg-current-node')?.textContent.includes('晨光')",timeout=5000)
-    sample=page.evaluate("window.demoSample")
     assert page.locator('.mg-metric').count()==4
     assert page.locator('.mg-fourplots canvas').count()>=4
     assert page.locator('.mg-metrics .mg-plan-meter').get_attribute('data-known')=='true'
@@ -151,6 +164,8 @@ def render(page):
         screenshot(page,'full-'+suffix+'.png')
         page.locator('#mg-proxy').screenshot(path=DOC/('openclash-'+suffix+'.png'))
         page.locator('.mg-link-row').screenshot(path=DOC/('network-'+suffix+'.png'))
+        if mode=='dark':
+            port_motion(page,'port-selection.gif')
     for route in ['settings','storage']:
         page.evaluate("route=>location.hash=route",route)
         settle(page)
@@ -163,15 +178,6 @@ def render(page):
     page.set_viewport_size({'width':390,'height':844})
     settle(page,700)
     screenshot(page,'mobile.png')
-    page.route('**/lite/sample*',lambda route:route.fulfill(json=sample))
-    page.goto(ORIGIN+'/lite')
-    page.locator('#ram small').wait_for(timeout=4000)
-    assert page.locator('.plots .series').count()==7
-    page.set_viewport_size({'width':1260,'height':780})
-    for mode in ['light','dark']:
-        page.emulate_media(color_scheme=mode)
-        settle(page)
-        screenshot(page,'lite-'+mode+'.png')
 
 
 if __name__ == '__main__':

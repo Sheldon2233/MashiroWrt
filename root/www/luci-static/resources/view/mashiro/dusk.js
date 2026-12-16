@@ -41,8 +41,7 @@ const {el,button,chip,card,glyph}=kit;
 function link(label,route,cls) {
     const a=el('a',cls,label);
     if(a.matches('.mg-action,.quick-chip')){a.classList.add('mw-button');a.dataset.size='small';a.dataset.variant=a.classList.contains('quick-chip')?'tonal':'ghost';}
-    if(route==='lite')a.href=L.url('admin','status','glass','lite');
-    else a.href=route==='native'?L.url.apply(L,routes.overview)+'?mashiro_native=1':'#app/'+route;
+    a.href=route==='native'?L.url.apply(L,routes.overview)+'?mashiro_native=1':'#app/'+route;
     return a;
 }
 function rows(root,list) {
@@ -98,7 +97,9 @@ return view.extend({
         const root=el('div','mg-ui mg-ref mg-grid');
         const notice=el('div','mg-notice');notice.hidden=true; notice.setAttribute('role','status'); root.append(notice);
         const front=el('div','mg-grid mg-overview'), prefs=el('div','mg-grid'),workspace=el('section','mg-workspace');workspace.hidden=true;root.append(front,prefs,workspace);
-        const cssLink=document.getElementById('mashiro-assets');if(cssLink)cssLink.disabled=false;
+        for(const id of ['mashiro-assets','mashiro-canopy']){
+            const sheet=document.getElementById(id);if(sheet)sheet.disabled=false;
+        }
         try{if(self===top)sessionStorage.removeItem('mashiro.native');}catch(e){}
         let live=initial, cfg=settings, history=[], point;
         let timer=0,frame=0,running=false,disposed=false,settingsTab=false,editing=false,failures=0;
@@ -106,30 +107,52 @@ return view.extend({
         function listen(target,event,fn,opts) {
             target.addEventListener(event,fn,opts);cleanups.push(()=>target.removeEventListener(event,fn,opts));
         }
-        const toolbar=el('div','mg-toolbar mg-ref'), heading=el('h1','','状态总览');
-        const caption=el('span','mg-toolmeta',initial.model||initial.host);
-        const wanBadge=chip('WAN','mint');
-        const overviewTab=button('状态仪表盘','view-tab',()=>{location.hash='overview';});
-        const tabBtn=button('常用配置一页通','view-tab',()=>{location.hash='settings';});
-        const tempBadge=chip('—','pink'),ramBadge=chip('—','mint');
-        const refresh=button('↻','mg-refresh',()=>refreshNow());refresh.setAttribute('aria-label','立即刷新');refresh.title='立即刷新';
-        toolbar.append(heading,caption,el('div','mg-tools',[el('div','view-switcher',[overviewTab,tabBtn]),tempBadge,wanBadge,ramBadge,refresh]));
+        const toolbar=el('div','mg-toolbar mg-ref'), heading=el('h1','','网络总览');
+        const wanBadge=chip('WAN','mint'),runtime=el('span','mg-uptime');
+        const masthead=el('div','mg-intro',[
+            el('div','mg-intro-title',[heading,wanBadge]),
+            el('div','mg-context',[kit.icon('clock'),runtime])
+        ]);
+        function utility(label,art,action){
+            const b=button(art,'mg-utility',action);
+            b.setAttribute('aria-label',label);b.title=label;
+            return b;
+        }
+        const refresh=utility('刷新状态',kit.refreshIcon(),refreshNow);
+        refresh.classList.add('mg-refresh');
+        const full=utility('全屏显示',kit.icon('expand'),async()=>{
+            try{
+                if(document.fullscreenElement)await document.exitFullscreen();
+                else await document.documentElement.requestFullscreen();
+            }catch(e){alertText('当前浏览器无法切换全屏');}
+        });
+        full.hidden=!document.fullscreenEnabled;
+        listen(document,'fullscreenchange',()=>{
+            const expanded=!!document.fullscreenElement;
+            full.replaceChildren(kit.icon(expanded?'collapse':'expand'));
+            full.title=expanded?'退出全屏':'全屏显示';
+            full.setAttribute('aria-label',full.title);
+        });
         const hostHeader=document.querySelector('.main-right > header .flex1');
-        if(hostHeader) hostHeader.append(toolbar); else root.prepend(toolbar);
+        const nativeHeader=hostHeader?.closest('header'),nativeActions=nativeHeader?.querySelector('.header-actions');
+        const originalActionsParent=nativeActions?.parentNode, toolsDock=el('div','mg-tools',[nativeActions,refresh,full]);
+        const drawer=utility('打开导航',kit.icon('menu'),()=>nativeHeader?.querySelector('.showSide')?.click());
+        drawer.classList.add('mg-drawer');
+        toolbar.append(drawer,masthead,toolsDock);
+        root.prepend(toolbar);
         document.body.classList.add('mg-hub');
         document.documentElement.classList.toggle('mg-still',preferences.still==='1');
         const sidebar=skin.nav({el,link,chip,button,health:()=>+preferences.warn,show:k=>{
-            location.hash=k==='settings'?'settings':k==='memory'?'storage':'overview';
+            const target=k==='memory'?'storage':k;
+            if(location.hash==='#'+target)changeTab();
+            else location.hash=target;
             const native=document.querySelector('.main-left.active');if(native&&innerWidth<=768)document.querySelector('header .showSide')?.click();
         }});
-        const nativeHeader=hostHeader?.closest('header'),nativeActions=nativeHeader?.querySelector('.header-actions');
-        const originalActionsParent=nativeActions?.parentNode,toolsDock=el('div','mg-nav-tools'),nav=document.querySelector('#mainmenu .mg-refnav');
-        if(nav)nav.insertBefore(toolsDock,nav.querySelector('.sidebar-footer'));
+        const nav=document.querySelector('#mainmenu .mg-refnav');
         cleanups.push(skin.appearanceMenu(nativeActions));
-        const mobileTools=el('div','mg-mobile-tools',[button('☰　菜单','mg-action',()=>nativeHeader?.querySelector('.showSide')?.click()),button('常用配置','mg-action',()=>{location.hash='settings';})]);root.prepend(mobileTools);
         const stage=el('div','mg-screen'),belowCards=el('div','mg-grid mg-below-cards',stage);front.append(belowCards);
         const metricRow=el('div','mg-grid mg-metrics'), metrics={};
-        const cardSpecs=[['cpu','CPU','cpu','info'],['ram','内存','memory','pos'],['disk','存储','disk','violet'],['clash','OpenClash','globe','violet']];
+        const cardSpecs=[['cpu','CPU','cpu','info'],['ram','内存','memory','pos'],['disk','存储','disk','violet'],['clash','OpenClash','bolt','warn']];
         for(const [key,label,icon,color] of cardSpecs){
             const tag=chip('—','neutral'),sub=el('span');
             const d=card(label,key==='disk'?null:tag,{icon,tone:color,subtitle:sub,interactive:true});
@@ -141,7 +164,7 @@ return view.extend({
             const value=el('strong','mw-card-value mg-value'),unit=el('small','',key==='clash'?'':'%'),text=el('span','','—');
             value.append(text,unit);
             const foot=el('span','mg-caption','—'),contents=el('div','mg-value-row',value);
-            d.append(contents,el('div','mg-metricfoot',key==='cpu'?null:foot));
+            d.append(contents,el('div','mg-metricfoot',foot));
             metricRow.append(d);metrics[key]={d,text,value,unit,tag,sub,foot};
         }
         const cpuView=hardware.stacked(el,['用户','系统','I/O 等待','其他','空闲'],['var(--mw-info)','var(--mw-accent)','var(--mw-warn)','var(--mw-violet)','var(--mg-idle)'],'CPU 时间占比');
@@ -151,16 +174,18 @@ return view.extend({
         ramView.meter.classList.add('mg-ram-threshold');
         const diskView=hardware.storage({el,size,parts:cfg.partitions||[]});
         const df=metrics.disk.d.querySelector('.mg-metricfoot');df.replaceChildren(diskView.meter,diskView.legend,diskView.summary);
-        const proxyName=el('b','mg-current-node mw-card-value','读取中'),proxyLine=el('span','mg-policy-line','—');
+        const proxyName=el('b','mg-current-node mw-card-value','读取中');
         const proxyFoot=metrics.clash.d.querySelector('.mg-metricfoot'), cardQuota=hardware.planBar(el);
-        const termInfo=el('div','mg-plan-term');termInfo.hidden=true;cardQuota.root.append(termInfo);
-        proxyName.dataset.kind='text';proxyFoot.prepend(cardQuota.root,proxyLine);metrics.clash.d.querySelector('.mg-value-row').replaceChildren(proxyName);
+        const termName=el('span'),resetLabel=el('span','mg-reset');
+        const termInfo=el('div','mg-plan-term',[termName,resetLabel]);termInfo.hidden=true;cardQuota.root.append(termInfo);
+        proxyName.dataset.kind='text';proxyFoot.prepend(cardQuota.root);metrics.clash.d.querySelector('.mg-value-row').replaceChildren(proxyName);
         function proxySummary(v){const mode=({rule:'规则',global:'全局',direct:'直连'})[(v.policy||'').toLowerCase()]||'—';
             const tun=v.run_mode?.endsWith('-mix')?'混合':v.run_mode?.endsWith('-tun')?'TUN':'常规';
             assign(proxyName,v.online?(v.leaf||'动态选路'):'核心未运行');proxyName.title=(v.scope||'当前节点')+' · '+(v.leaf||'—');
-            assign(metrics.clash.sub,'Mihomo · '+mode);assign(proxyLine,(v.scope||'当前节点')+' · '+tun);
+            assign(metrics.clash.sub,mode+' · '+tun);
             const term=hardware.subscriptionTerm(v.daysLeft),reset=v.resetDays==null?'':'距重置 '+v.resetDays+' 天';
-            assign(termInfo,[v.airport,term,reset].filter(Boolean).join(' · '));termInfo.hidden=!termInfo.textContent;
+            assign(termName,[v.airport,term].filter(Boolean).join(' · '));
+            assign(resetLabel,reset&&termName.textContent?' · '+reset:reset);termInfo.hidden=!termInfo.textContent;
             termInfo.title=[v.airport,v.expires?'到期 '+v.expires:term,reset].filter(Boolean).join(' · ');
             cardQuota.update(v);}
         for(const [key,rail] of [['cpu',cpuView.meter],['ram',ramView.meter],['disk',diskView.meter],['clash',cardQuota.meter]]){
@@ -171,7 +196,7 @@ return view.extend({
         stage.append(charts.root);
         const internet=measurements.internetCard(wanGranted);stage.append(internet.box);
         const boardCard=card('系统信息',chip(initial.arch?.split('/')[0]||'Linux','sky'),{icon:'cpu',tone:'info'});
-        const boardRows=rows(boardCard,[['host','主机名称'],['model','设备型号'],['version','固件版本'],['kernel','内核版本'],['up','运行时间'],['conn','跟踪连接']]);
+        const boardRows=rows(boardCard,[['host','主机名称'],['model','设备型号'],['version','固件版本'],['kernel','内核版本'],['up','运行时间'],['ram','可用内存 / 总量'],['conn','跟踪连接']]);
         const topo=hardware.topology({el,button,card,chip});
         const ports=telemetry.portPanel({el,button,chip,card,onPorts:(rows,p)=>topo.setPorts(rows,p)});ports.box.id='mg-ports';
         const linkRow=el('div','mg-grid mg-link-row',[ports.box,topo.box]);stage.append(linkRow);
@@ -240,9 +265,30 @@ return view.extend({
                 frame=0;if(destination==='overview'&&point)charts.draw(forceCharts);forceCharts=false;
             });
         }
-        function chooseMode(k){
+        // Cards above the destination can populate after the first scroll.
+        // Hold the requested position only while waiting for those initial sizes.
+        let releaseJump=()=>{};
+        cleanups.push(()=>releaseJump());
+        function jumpTo(anchor){
+            releaseJump();
             metricMotion.prepareJump();
-            if(k==='clash'){proxy.box.scrollIntoView({block:'start'});return;}
+            const align=()=>anchor.scrollIntoView({block:'start',behavior:'instant'});
+            align();
+            if(anchor===internet.box)return;
+            let y=scrollPane.scrollTop;
+            const observer=new ResizeObserver(()=>{
+                if(!anchor.isConnected||Math.abs(scrollPane.scrollTop-y)>1){releaseJump();return;}
+                align();y=scrollPane.scrollTop;
+            });
+            const timeout=setTimeout(()=>releaseJump(),1600);
+            releaseJump=()=>{clearTimeout(timeout);observer.disconnect();releaseJump=()=>{};};
+            observer.observe(internet.box);
+            if(anchor!==linkRow)observer.observe(linkRow);
+        }
+        function chooseMode(k){
+            releaseJump();
+            if(k==='clash'){jumpTo(proxy.box);return;}
+            metricMotion.prepareJump();
             if(k==='disk'){extra.open=true;diskView.detail.scrollIntoView({block:'start'});return;}
             charts.focus('resources');
         }
@@ -268,6 +314,13 @@ return view.extend({
             kit.setChip(m.cpu.tag,num(s.cpu.temp)?s.cpu.temp.toFixed(1)+' °C':'温度 —',!num(s.cpu.temp)?'neutral':s.cpu.temp>=85?'neg':s.cpu.temp>=48?'warn':'info');assign(m.cpu.sub,(s.arch?.split('/')[0]||'Linux')+' · '+s.cpu.cores+' 核');
             kit.setChip(m.ram.tag,point.ram>=+preferences.warn?'内存预警':'正常',point.ram>=85?'neg':point.ram>=Math.min(65,+preferences.warn)?'warn':'pos',true);assign(m.ram.sub,size(s.ram.total)+' 总量');assign(m.ram.foot,'可用 '+size(s.ram.available)+' / '+size(s.ram.total));
             const lastRow=s.series?.[s.series.length-1]||[];
+            let count=0,sum=0,peak=0;
+            for(let i=(s.series?.length||0)-1;i>=0;i--){
+                const row=s.series[i];
+                if(row[0]<=lastRow[0]-60)break;
+                if(num(row[5])){count++;sum+=row[5];peak=Math.max(peak,row[5]);}
+            }
+            assign(m.cpu.foot,count>1?'近 1 分钟均值 '+pct(sum/count)+' · 峰值 '+pct(peak):'');
             cpuView.set([lastRow[23],lastRow[24],lastRow[25],lastRow[27],lastRow[26]]);
             const available=s.ram.available,free=s.ram.free,totalRam=s.ram.total;
             if(num(free)&&num(available)&&num(totalRam)){
@@ -281,11 +334,12 @@ return view.extend({
             m.clash.value.classList.add('mg-word');assign(m.clash.text,s.clash.running?'运行中':'未运行');
             kit.setChip(m.clash.tag,s.clash.running?(point.ocMem>=+preferences.ocWarn?'RSS 偏高':'运行中'):s.clash.installed?'已停止':'待装内核',s.clash.running?(point.ocMem>=+preferences.ocWarn?'warn':'pos'):'neutral',true);
             assign(m.clash.foot,s.clash.running?'RSS '+size(s.clash.rss)+' · CPU '+pct(point.ocCpu)+' · '+s.clash.threads+' 线程':'核心 RSS —　CPU —');
-            topo.update(s,intervalOf(s));sidebar.update(s,point.ram??0);assign(tempBadge,num(s.cpu.temp)?s.cpu.temp.toFixed(1)+' °C':'温度 —');assign(ramBadge,'RAM '+pct(point.ram));
+            topo.update(s,intervalOf(s));sidebar.update(s,point.ram??0);
+            assign(runtime,'已运行 '+duration(s.uptime));
             charts.update(s,history);
             updatePanels(!!coreChanged);
             ramView.meter.style.setProperty('--mg-threshold',preferences.warn+'%');
-            const vals={host:s.host,model:s.model,version:s.release,kernel:s.kernel,up:duration(s.uptime),conn:num(s.conntrack)?s.conntrack.toLocaleString()+(num(s.conntrackLimit)?' / '+s.conntrackLimit.toLocaleString():''):'—'};
+            const vals={host:s.host,model:s.model,version:s.release,kernel:s.kernel,up:duration(s.uptime),ram:size(s.ram.available)+' / '+size(s.ram.total),conn:num(s.conntrack)?s.conntrack.toLocaleString()+(num(s.conntrackLimit)?' / '+s.conntrackLimit.toLocaleString():''):'—'};
             for(const k of Object.keys(boardRows))assign(boardRows[k],vals[k]);
             for(const [k,n] of Object.entries(ifaces)){
                 const v=s.networks[k];assign(n.v,[v.ip||'暂无 IPv4',v.device||'—',(v.proto||'—').toUpperCase(),k==='wan'&&v.gateway?'上游 '+v.gateway:null].filter(Boolean).join(' · '));
@@ -384,6 +438,7 @@ return view.extend({
             style.setProperty('--mg-scene-position',(view.left+(view.width-w)/2-pane.left-frame.clientLeft)+'px '+(view.top+(view.height-h)/2-pane.top-frame.clientTop)+'px');
         }
         function changeTab(){
+            releaseJump();
             kit.closeSelect(document);
             gutterFraction=0;
             const key=location.hash.slice(1)||'overview', app=key==='openclash'?'clash':key.startsWith('app/')?key.slice(4):null;
@@ -403,11 +458,13 @@ return view.extend({
             metricMotion.enable(home);
             if(home){if(wanNear)internet.connect();proxy.resume();}else internet.suspend();
             document.body.classList.toggle('mg-compact-view',compact);
-            if(nativeActions){if(compact&&nav)toolsDock.append(nativeActions);else originalActionsParent?.append(nativeActions);}
-            assign(heading,settingsTab?'常用配置一页通':'状态总览');
-            tabBtn.classList.toggle('active',settingsTab);overviewTab.classList.toggle('active',home);
+            const titles={network:'网络接口',wifi:'无线网络',firewall:'防火墙与 NAT',logs:'系统日志',
+                dhcp:'DHCP 与 DNS',clash:'OpenClash',ocSub:'订阅管理',ocSettings:'核心设置',ocLog:'运行日志',ocFiles:'配置文件'};
+            assign(heading,embedded?(titles[app]||'系统管理'):settingsTab?'常用配置':destination==='storage'?'内存与存储':'网络总览');
+            root.dataset.page=destination;
+            refresh.hidden=embedded;
             const navKey=embedded?({network:'network',wifi:'wifi',firewall:'firewall',logs:'logs',dhcp:'network',clash:'clash',ocSub:'clash',ocSettings:'clash',ocLog:'clash',ocFiles:'clash',overview:'overview',theme:'settings',system:'settings'})[app]||'network':({settings:'settings',storage:'memory',overview:'overview'})[destination];
-            sidebar.select(navKey);
+            sidebar.select(home&&['speed','topology','nodes'].includes(key)?(key==='nodes'?'clash':key):navKey);
             if(embedded){
                 if(frameRoute!==app){
                     const labels={network:'旁路接口 WAN / LAN',wifi:'无线 Wi-Fi 控制',firewall:'防火墙 & NAT',logs:'系统日志',dhcp:'DHCP / DNS',clash:'OpenClash',ocSub:'订阅配置',ocSettings:'核心设置',ocLog:'OpenClash 日志',ocFiles:'配置管理',overview:'详细系统状态',theme:'主题外观',system:'系统设置',traffic:'实时流量'};
@@ -429,11 +486,10 @@ return view.extend({
                 else workspace.replaceChildren();
             }
             const right=document.querySelector('.main-right');if(right)right.scrollTop=0;
-            const anchor=key==='wireless'?wireless:key==='nodes'?proxy.box.querySelector('.mg-node-area'):null;
+            const anchor={wireless,nodes:proxy.box,speed:internet.box,topology:linkRow}[key];
             if(home&&anchor)requestAnimationFrame(()=>{
                 if(!disposed&&location.hash==='#'+key&&anchor.isConnected){
-                    metricMotion.prepareJump();
-                    anchor.scrollIntoView({block:'start',behavior:'instant'});
+                    jumpTo(anchor);
                 }
             });
             if(innerWidth<=768 && nav?.closest('.main-left')?.classList.contains('active'))nativeHeader?.querySelector('.showSide')?.click();

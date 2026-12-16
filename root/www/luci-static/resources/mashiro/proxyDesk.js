@@ -35,7 +35,7 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
             if(o.textContent!==label){o.textContent=label;o.title=label;}
         }
     }
-    const badge=chip('读取中','neutral'),box=card('OpenClash 控制台',[badge,link('完整 OpenClash ↗','clash','mg-action mg-full-plugin')],{icon:'globe',tone:'violet'});
+    const badge=chip('读取中','neutral'),box=card('OpenClash 控制台',[badge,link('完整管理 ↗','clash','mg-action mg-full-plugin')],{icon:'globe',tone:'violet'});
     box.classList.add('mg-proxy-desk','mg-oc-studio');
     const msg=el('p','mg-oc-status');msg.setAttribute('role','status');
     const group=el('select'),subs=el('select');

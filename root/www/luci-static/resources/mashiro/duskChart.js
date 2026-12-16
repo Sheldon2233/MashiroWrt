@@ -3,9 +3,9 @@
 'require mashiro.sharedUi as kit';
 
 const modes = {
-    temp: {title:'处理器温度',keys:['temp'],names:['CPU'],unit:'°C'},
+    temp: {title:'处理器温度',keys:['temp'],names:['当前'],unit:'°C'},
     wan: { title: '实时网络流量', keys: ['down', 'up'], names: ['下行','上行'], unit: 'bps' },
-    lan: { title: 'LAN 接口流量', keys: ['lanOut','lanIn'], names: ['向终端发送','从终端接收'], unit: 'bps' },
+    lan: { title: 'LAN 接口流量', keys: ['lanOut','lanIn'], names: ['发送','接收'], unit: 'bps' },
     cpu: { title: 'CPU 使用率', keys: ['cpu'], names: ['整机 CPU'], unit: '%' },
     resources: { title: 'CPU 与全局 RAM 使用率', keys: ['cpu','ram'], names: ['CPU','RAM'], unit: '%' },
     ram: { title: '内存使用率', keys: ['ram'], names: ['已用内存'], unit: '%' },
@@ -23,16 +23,20 @@ function format(v, kind) {
 }
 const clock=new Intl.DateTimeFormat('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function timeLabel(ms) {return clock.format(ms);}
+function tangent(dx,p,q){return dx*(q[1]-p[1])/Math.max(.01,q[0]-p[0]);}
 function path(ctx, points) {
     ctx.moveTo(points[0][0], points[0][1]);
     for (let i=1;i<points.length;i++) {
-        const a=points[i-1], b=points[i], mid=(a[0]+b[0])/2;
-        ctx.bezierCurveTo(mid,a[1],mid,b[1],b[0],b[1]);
+        const a=points[i-1],b=points[i],before=points[i-2]||a,after=points[i+1]||b;
+        const dx=(b[0]-a[0])/3,lo=Math.min(a[1],b[1]),hi=Math.max(a[1],b[1]);
+        // Keep interpolated values between the adjacent real samples.
+        ctx.bezierCurveTo(a[0]+dx,Math.min(hi,Math.max(lo,a[1]+tangent(dx,before,b))),
+            b[0]-dx,Math.min(hi,Math.max(lo,b[1]-tangent(dx,a,after))),b[0],b[1]);
     }
 }
 function seriesColors(mode){
     if(mode==='temp')return ['--mg-plot-temp'];
-    if(mode==='resources')return ['--mg-plot-up','--mg-plot-down'];
+    if(mode==='resources')return ['--mg-plot-up','--mg-plot-memory'];
     if(mode==='cpu')return ['--mg-plot-up'];
     if(mode==='clash')return ['--mg-plot-pink'];
     return ['--mg-plot-down','--mg-plot-up'];
@@ -63,29 +67,35 @@ function render(canvas, history, mode, seconds, bounds) {
     const start=bounds?.[0] ?? Math.min(end-1000,Math.max(end-seconds*1000,history[0]?.time??end));
     const span=Math.max(1,end-start);
     const points=history.filter(p=>valid(p.time)&&p.time>=start && p.time<=end);
-    let max=0;
-    for (const p of points) for (const k of spec.keys) if (valid(p[k])) max=Math.max(max,p[k]);
-    const scale=spec.unit==='%' ? 100 : max>0 ? (Math.ceil(max/Math.pow(10,Math.floor(Math.log10(max)))*2)/2)*Math.pow(10,Math.floor(Math.log10(max))) : 1;
-    const left=w<350?41:51, right=w-9, top=10, bottom=h-22;
+    let max=0,min=Infinity;
+    for(const p of points)for(const k of spec.keys)if(valid(p[k])){
+        max=Math.max(max,p[k]);min=Math.min(min,p[k]);
+    }
+    const gridSteps=4;
+    const floor=mode==='temp'&&valid(min)?Math.floor((min-2)/5)*5:0;
+    const raw=(max-floor)/gridSteps||1,base=10**Math.floor(Math.log10(raw));
+    const step=spec.unit==='%'?25:mode==='temp'?Math.max(2,Math.ceil((max+2-floor)/gridSteps)):
+        base*([1,1.25,1.5,2,2.5,3,4,5,6,7.5,8,10].find(v=>v>=raw/base)||10);
+    const scale=step*gridSteps;
+    const left=w<350?39:45, right=w-10, top=9, bottom=h-25;
     const x=t=>left+(right-left)*(t-start)/span;
-    const y=v=>bottom-(bottom-top)*Math.max(0,Math.min(1,v/scale));
+    const y=v=>bottom-(bottom-top)*Math.max(0,Math.min(1,(v-floor)/scale));
     const font=color('--mg-font-ui')||'system-ui,sans-serif';
     ctx.font=(color('--mg-axis-weight')||'450')+' '+(color('--mg-axis-size')||'11px')+' '+font;
     ctx.lineWidth=1;ctx.textBaseline='middle';
-    const gridSteps=spec.unit==='%'?4:3;
     for(let i=0;i<=gridSteps;i++){
-        const val=scale*i/gridSteps, yy=y(val);
+        const val=floor+step*i, yy=y(val);
         let tick;
-        if(spec.unit==='bps') tick=val>=1e6 ? +(val/1e6).toFixed(1)+' M' : val>=1000 ? +(val/1000).toFixed(1)+' k' : Math.round(val)+' b';
+        if(spec.unit==='bps') tick=val>=1e9?+(val/1e9).toFixed(2)+' G':val>=1e6 ? +(val/1e6).toFixed(1)+' M' : val>=1000 ? +(val/1000).toFixed(1)+' k' : Math.round(val)+(val?' b':'');
         else tick=+(val.toFixed(1))+(spec.unit==='%'?'%':spec.unit==='°C'?'°':' M');
         ctx.fillStyle=color('--mg-dim');ctx.textAlign='left';ctx.fillText(tick,3,yy,left-8);
-        ctx.strokeStyle=color('--mg-chartline');ctx.setLineDash([2,4]);ctx.beginPath();ctx.moveTo(left,yy+.5);ctx.lineTo(right,yy+.5);ctx.stroke();
+        ctx.strokeStyle=color('--mg-chartline');ctx.setLineDash(i?[3,4]:[]);ctx.beginPath();ctx.moveTo(left,Math.round(yy)+.5);ctx.lineTo(right,Math.round(yy)+.5);ctx.stroke();
     }
     ctx.setLineDash([]);
-    const ticks=right-left<205?2:4;
+    const ticks=right-left<310?2:4;
     for(let i=0;i<=ticks;i++){
         ctx.textAlign=i===0?'left':i===ticks?'right':'center';ctx.fillStyle=color('--mg-dim');
-        const xLabel=bounds?timeLabel(start+span*i/ticks).slice(0,5):(i===ticks?'现在':'−'+Math.round(span/1000*(ticks-i)/ticks)+'s');
+        const xLabel=bounds?timeLabel(start+span*i/ticks).slice(0,5):(i===ticks?'现在':timeLabel(start+span*i/ticks));
         ctx.fillText(xLabel,left+(right-left)*i/ticks,h-7);
     }
     spec.keys.forEach((k,idx)=>{
@@ -99,11 +109,18 @@ function render(canvas, history, mode, seconds, bounds) {
             const last=g[g.length-1];
             if(g.length>1){
                 ctx.beginPath();path(ctx,g);ctx.lineTo(last[0],bottom);ctx.lineTo(g[0][0],bottom);ctx.closePath();
-                const grad=ctx.createLinearGradient(0,top,0,bottom);
-                grad.addColorStop(0,colors[idx]);grad.addColorStop(1,'transparent');
-                ctx.save();ctx.globalAlpha=.20;ctx.fillStyle=grad;ctx.fill();ctx.restore();ctx.beginPath();path(ctx,g);ctx.lineWidth=2;ctx.strokeStyle=colors[idx];ctx.stroke();
+                let crest=bottom;
+                for(const pt of g)crest=Math.min(crest,pt[1]);
+                const grad=ctx.createLinearGradient(0,crest,0,bottom+1);
+                grad.addColorStop(0,colors[idx]);
+                grad.addColorStop(1,/^#[a-f0-9]{6}$/i.test(colors[idx])?colors[idx]+'00':'transparent');
+                ctx.save();ctx.globalAlpha=.19;ctx.fillStyle=grad;ctx.fill();ctx.restore();
+                ctx.beginPath();path(ctx,g);ctx.lineWidth=2.1;ctx.lineJoin='round';ctx.strokeStyle=colors[idx];ctx.stroke();
             }
-            ctx.beginPath();ctx.arc(last[0],last[1],2.7,0,Math.PI*2);ctx.fillStyle=colors[idx];ctx.fill();
+            ctx.save();ctx.fillStyle=colors[idx];ctx.globalAlpha=.17;
+            ctx.beginPath();ctx.arc(last[0],last[1],6.4,0,Math.PI*2);ctx.fill();
+            ctx.globalAlpha=1;ctx.beginPath();ctx.arc(last[0],last[1],3.2,0,Math.PI*2);ctx.fill();
+            ctx.restore();
         }
     });
     const samples=points.filter(p=>spec.keys.some(k=>valid(p[k])));

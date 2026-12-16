@@ -61,7 +61,11 @@ function storage({el,size,parts}){
         stripe(meter,items,total);meter.setAttribute('aria-label',items.map(d=>d.name+' '+share(d.bytes,total)).join('，'));
         if(!keyNodes.length){captions(items,total,legend);keyNodes=[...legend.children];}
         const ordered=items.map((d,i)=>i).sort((a,b)=>items[b].bytes-items[a].bytes||a-b);
-        items.forEach((d,i)=>{const text=d.name+' '+share(d.bytes,total);if(keyNodes[i].lastChild.textContent!==text)keyNodes[i].lastChild.textContent=text;keyNodes[i].title=d.name+' '+size(d.bytes);keyNodes[i].hidden=ordered.indexOf(i)>=4;keyNodes[i].style.order=ordered.indexOf(i);});
+        items.forEach((d,i)=>{
+            const text=d.name+' '+share(d.bytes,total),node=keyNodes[i];
+            if(node.lastChild.textContent!==text)node.lastChild.textContent=text;
+            node.title=d.name+' '+size(d.bytes);rankLegend(node,ordered.indexOf(i));
+        });
         summary.textContent='可用 '+size(usable)+' / 实测 '+size(total);
         const sig=total+':'+parts.map(p=>p.size).join(',');
         if(definition!==sig){
@@ -174,6 +178,11 @@ function topology({el,button,card,chip}){
     },setPorts(arr,selected){ports=arr;filter=selected||'';if(visible&&!document.hidden)rebuild();},
     destroy(){disposed=true;cancelAnimationFrame(raf);ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',visibility);}};
 }
+function rankLegend(key,rank){
+    const value=String(rank);
+    if(key.dataset.rank===value)return;
+    key.dataset.rank=value;key.hidden=rank>=4;key.style.order=value;
+}
 function stacked(el,labels,colors,label){
     const root=el('div','mg-stackstat'),meter=el('div','mg-composition mg-live-meter'),legend=el('div','mg-composition-key');
     root.append(meter,legend);meter.setAttribute('role','img');
@@ -195,7 +204,7 @@ function stacked(el,labels,colors,label){
             if(texts[i].textContent!==txt)texts[i].textContent=txt;
             placeStripe(stripes[i],start,pc??0);start+=pc??0;
             stripes[i].title=texts[i].title=txt+(describe&&total?' · '+describe(v):'');
-            const key=texts[i].parentElement;key.hidden=ordered.indexOf(i)>=4;key.style.order=ordered.indexOf(i);
+            rankLegend(texts[i].parentElement,ordered.indexOf(i));
             captions.push(txt);
         });
         meter.setAttribute('aria-label',label+' · '+captions.join('，'));

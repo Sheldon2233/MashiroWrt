@@ -6,7 +6,8 @@ const icon=kit.icon;
 function nav({el,link,chip,button,show,health}) {
     const region=el('div','mg-ref mg-refnav'), shell=document.querySelector('#mainmenu');
     if(!shell) return {update(){},select(){},remove(){}};
-    const brand=el('div','brand',[el('div','brand-orb',icon(8)),el('div','brand-text',[el('h1','','MashiroWrt'),el('div','brand-sub',[el('span','lg-pulse-dot'),'ImmortalWrt · LuCI'])])]);
+    const model=el('div','brand-sub','ImmortalWrt');
+    const brand=el('div','brand',[el('div','brand-orb',icon('canopy')),el('div','brand-text',[el('h1','','MashiroWrt'),model])]);
     region.append(brand);
     const items={}, tags={};
     function group(label,records){
@@ -19,14 +20,19 @@ function nav({el,link,chip,button,show,health}) {
             g.append(a);items[key]=a;tags[key]=tag;
         }
     }
-    group('核心视图',[['overview','状态仪表盘',0,null,'Live','accent'],['lite','轻量总览',0,'lite'],['settings','常用配置一页通',1,null]]);
-    group('网络与代理',[['clash','OpenClash',2,'clash','—','pink'],['network','旁路接口 WAN / LAN',3,'network'],['wifi','无线 Wi-Fi 控制',4,'wifi','—','pink'],['firewall','防火墙 & NAT',5,'firewall']]);
-    group('系统维护',[['memory','内存与存储',6,null],['logs','系统日志',7,'logs'],['native','全部 LuCI 功能',0,'overview']]);
+    group('工作台',[['overview','网络总览',0],['settings','常用配置',1]]);
+    group('网络与代理',[['speed','网络测速','speed'],['topology','设备拓扑','topology'],
+        ['clash','OpenClash',2,'clash','—','pink'],['network','网络接口',3,'network'],
+        ['wifi','无线网络',4,'wifi','—','pink'],['firewall','防火墙与 NAT',5,'firewall']]);
+    group('系统维护',[['memory','内存与存储','disk'],['logs','系统日志','terminal','logs'],['native','全部 LuCI 功能','external','overview']]);
     const p=el('b','','—'), m=el('span','oom-mini-fill'), f=el('span','','—');
     const footer=el('div','sidebar-footer',[el('div','oom-mini-head',[el('span','','内存水位'),p]),el('div','oom-mini-bar',m),el('div','oom-mini-meta',[f,el('span','','可用内存')])]);
     region.append(footer);shell.append(region);shell.style.removeProperty('display');
     return {
-        update(s,used){p.textContent=used.toFixed(1)+'%';m.style.width=used+'%';f.textContent=(s.ram.available/1073741824).toFixed(2)+' GiB';
+        update(s,used){
+            const name=s.model||s.host||'ImmortalWrt';
+            if(name!==model.textContent){model.textContent=model.title=name;}
+            p.textContent=used.toFixed(1)+'%';m.style.width=used+'%';f.textContent=(s.ram.available/1073741824).toFixed(2)+' GiB';
             kit.setChip(tags.clash,s.clash.running?'运行中':'未运行',s.clash.running?'pos':'neutral');
             const radioOn=s.radios.some(r=>r.up);kit.setChip(tags.wifi,radioOn?'ON':'OFF',radioOn?'pos':'neutral');
             footer.classList.toggle('mg-caution',used>=health());},
@@ -261,7 +267,6 @@ function metricMorph(row, wireless, pane) {
         if(reference.height<=0||!pane.clientHeight)return false;
         const origin=row.parentElement.getBoundingClientRect().top,fullHeight=row.getBoundingClientRect().height;
         start=origin-pane.getBoundingClientRect().top+pane.scrollTop;
-        const h=reference.height;
         // All geometry reads precede the writes. Every coordinate is relative to
         // the original card, so neither the sidebar nor its breakpoints are approximated.
         const snapshots=cards.map(({card,parts})=>{
@@ -274,6 +279,9 @@ function metricMorph(row, wireless, pane) {
             return {card,rect,boxes};
         });
         const rows=[...new Set(snapshots.map(s=>Math.round(s.rect.top)))];
+        // A phone's radios wrap to multiple lines. Keep the folded pair of
+        // rows short enough for the content underneath to remain usable.
+        const h=rows.length>1?Math.min(66,reference.height):reference.height;
         compactBlock=rows.length*h+(rows.length-1)*16;
         travel=Math.max(112,Math.min(420,fullHeight-compactBlock+38));
         paneTop=pane.getBoundingClientRect().top;paneWidth=pane.clientWidth;
@@ -286,8 +294,8 @@ function metricMorph(row, wireless, pane) {
             const relativeY=rect.top-snapshots[0].rect.top,shift=(line-1)*(h+16)-relativeY;
             measured.set(card,{x:rect.x,y:relativeY,w:rect.width,h:rect.height,dh:h-rect.height,shift,boxes});
             const inset=Math.min(18,Math.max(12,rect.width*.052));
-            const iconSize=30, copyX=inset+iconSize+10;
-            const textSize=card.dataset.metric==='clash'?18:21;
+            const narrow=rect.width<225, iconSize=narrow?21:30, copyX=inset+iconSize+(narrow?6:10);
+            const textSize=card.dataset.metric==='clash'?(narrow?14:18):(narrow?17:21);
             const textScale=textSize/boxes.reading.font, titleScale=12/boxes.title.font;
             const titleH=boxes.title.font*1.35*titleScale, valueH=textSize*(card.dataset.metric==='clash'?1.25:1.08);
             const railY=h-Math.min(18,Math.max(10,h*.14))-5;
@@ -346,7 +354,7 @@ function metricMorph(row, wireless, pane) {
                     let sx=1+b.ds*t,vertical=sx,y=b.y+b.dy*t;
                     if(name==='icon'){sx+=.022*arc;vertical-=.028*arc;y-=2.5*arc;}
                     else if(name==='rail'){sx=1+b.widthRatio*t;vertical=1-t/6;}
-                    else if(name==='sub'||name==='foot')b.node.style.opacity=String(name==='sub'?fade:footFade);
+                    else if(name==='sub'||name==='foot')b.node.style.opacity=String(name==='foot'?footFade:fade);
                     transform(b.node,b.dx*t,y,sx,vertical);
                 }
             }

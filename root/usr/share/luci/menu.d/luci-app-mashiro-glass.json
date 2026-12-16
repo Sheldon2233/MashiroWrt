@@ -11,29 +11,5 @@
         "luci-app-mashiro-glass"
       ]
     }
-  },
-  "admin/status/glass/lite": {
-    "action": {
-      "type": "function",
-      "module": "mashiro.lite",
-      "function": "page"
-    },
-    "depends": {
-      "acl": [
-        "luci-app-mashiro-glass"
-      ]
-    }
-  },
-  "admin/status/glass/lite/sample": {
-    "action": {
-      "type": "function",
-      "module": "mashiro.lite",
-      "function": "sample"
-    },
-    "depends": {
-      "acl": [
-        "luci-app-mashiro-glass"
-      ]
-    }
   }
 }

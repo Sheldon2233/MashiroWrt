@@ -25,7 +25,7 @@ rm -f /www/luci-static/resources/mashiro/selectUi.js /www/luci-static/resources/
 rm -f /usr/libexec/mashiro-node-check /usr/libexec/mashiro-node-check.mashiro-new
 if [ -x /etc/init.d/mashiro-recorder ]; then /etc/init.d/mashiro-recorder stop; /etc/init.d/mashiro-recorder disable; fi
 rm -f /tmp/mashiro-telemetry/snapshot.json /tmp/mashiro-telemetry/snapshot.next
-for asset in garden.js garden-render.js garden-plants.js garden-faces.js garden-engine.js garden.wgsl garden.glsl garden-light.webp garden-dark.webp garden-light-hd.webp garden-dark-hd.webp garden-cupola.webp garden-orbit-light.webp garden-orbit-dark.webp garden-foliage.webp garden-relief.png; do
+for asset in canopy.css fern-shadow.svg garden.js garden-render.js garden-plants.js garden-faces.js garden-engine.js garden.wgsl garden.glsl garden-light.webp garden-dark.webp garden-light-hd.webp garden-dark-hd.webp garden-cupola.webp garden-orbit-light.webp garden-orbit-dark.webp garden-foliage.webp garden-relief.png; do
     rm -f "/www/luci-static/resources/mashiro/$asset" "/www/luci-static/resources/mashiro/$asset.mashiro-new"
 done
 rm -f /usr/lib/lua/luci/model/mashiro_quota_notes.lua /www/luci-static/resources/mashiro/sky-light.webp /www/luci-static/resources/mashiro/sky-dark.webp

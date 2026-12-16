@@ -35,6 +35,18 @@ const components = (() => {
 
     /* ---- 内置线性图标（24 网格，1.8 描边） ---- */
     const ICONS = {
+        canopy:'M5.5 17.5C2 11 6.3 5.6 12 5c3.5-.3 6.2-1.3 8-2 1.3 9-1.4 16.9-9 17a7 7 0 0 1-3.2-.7M3 21 16.5 8M9.3 15l.1-4.7m.1 4.4 5.7.2',
+        speed:'M4 18a10 10 0 1 1 16 0H4zM12 14l5-6M7 10l1 1M12 7v1M17.5 12.5l.7-.2',
+        topology:'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
+        activity:'M2 12h5l3-8 4 16 3-8h5',
+        expand:'M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4m6 0h4a1 1 0 0 0 1-1v-4',
+        collapse:'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5',
+        menu:'M4 6h16M4 12h16M4 18h16',
+        clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
+        thermometer:'M14.5 13.2V5.5a2.5 2.5 0 0 0-5 0v7.7a4.5 4.5 0 1 0 5 0zM12 10v7M18 6h2m-2 4h1',
+        terminal:'M4 4h16v16H4zM8 9l3 3-3 3m5 0h3',
+        external:'M13 4h7v7M20 4l-9 9M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
+        lite:'M4 17c-2-8 6-12 16-13 1 10-3 17-13 15M3 21 15 9M10 14v-4m0 4h5',
         refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
         port: 'M4 5h16v11H4zM8 16v3M16 16v3M8 9v3M11 9v3M13 9v3M16 9v3',
         cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
@@ -173,7 +185,8 @@ const components = (() => {
         /* 统一短格式，避免 “1 Gb/s” 折行：1 Gbps / 2.5 Gbps / 100 Mbps */
         const short = mbps >= 1000 ? Number((mbps / 1000).toFixed(1)) + ' Gbps' : mbps + ' Mbps';
         const state = port.up ? '已连接' : '未连接', detail = port.up && known ? state + ' · ' + short : state;
-        const led = el('span', 'mw-led'); if (port.up) led.dataset.pulse = '';
+        const led = el('span', 'mw-led'); led.setAttribute('aria-hidden', 'true');
+        if (port.up) led.dataset.pulse = '';
         const head = el('span', 'mw-button-top', [el('b', 'mg-jack-label', port.label), port.up ? led : null]);
         const text = el('span', 'mg-jack-text mw-button-lines', [head, el('small', 'mg-jack-detail', port.up && known ? short : state)]);
         const emblem = el('span', 'mg-jack-emblem mw-button-iconbox', symbol());

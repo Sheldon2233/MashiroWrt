@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 116" fill="#000">
+  <defs>
+    <!-- A single backlit frond. Shared silhouettes keep the shadow inexpensive. -->
+    <path id="a" d="M1 0C-8 1-14 3-21 10S-34 24-48 29C-38 28-31 30-21 25S-6 10 1 0"/>
+    <path id="b" d="M1 0C-12 0-21 11-24 22S-36 47-42 48C-19 46-16 38-10 26S-6 7 1 0"/>
+    <path id="c" d="M1 0Q-14 5-21 12C-32 21-40 19-50 23C-38 27-30 30-20 25S-8 7 1 0"/>
+    <path id="d" d="M1 0C-13 3-16 9-21 21S-29 37-38 41Q-11 42-8 23Q-6 12 1 0"/>
+    <filter id="soft" x="-10%" y="-20%" width="120%" height="155%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1.3"/>
+    </filter>
+    <linearGradient id="fade">
+      <stop offset="0" stop-color="white"/>
+      <stop offset=".52" stop-color="white"/>
+      <stop offset="1" stop-color="black"/>
+    </linearGradient>
+    <mask id="tip" maskUnits="userSpaceOnUse" x="0" y="0" width="460" height="116">
+      <rect width="460" height="116" fill="url(#fade)"/>
+    </mask>
+    <filter id="far" x="-20%" y="-35%" width="140%" height="190%">
+      <feGaussianBlur stdDeviation="5.6"/>
+    </filter>
+    <g id="frond">
+      <path d="M429-27Q359-22 301 1Q260 20 224 30Q186 42 160 52Q119 68 65 69Q121 65 160 50Q189 39 224 28Q270 13 301-3Q361-28 427-32Z"/>
+      <use href="#d" transform="translate(340 -13) rotate(-30) scale(1.4 1.52)"/>
+      <use href="#b" transform="translate(306 -2) rotate(-24) scale(1.17 1.63)"/>
+      <use href="#b" transform="translate(280 8) rotate(-19) scale(1.03 1.31)" opacity=".78"/>
+      <use href="#d" transform="translate(256 18) rotate(-16) scale(1.05 1.14)"/>
+      <use href="#b" transform="translate(233 26) rotate(-10) scale(.9 1.09)" opacity=".92"/>
+      <use href="#d" transform="translate(212 33) rotate(-17) scale(.98 .97)"/>
+      <use href="#a" transform="translate(191 40) rotate(-23) scale(.92 .96)" opacity=".83"/>
+      <use href="#b" transform="translate(173 46) rotate(-13) scale(.84 .77)"/>
+      <use href="#a" transform="translate(153 54) rotate(-16) scale(.9 .86)"/>
+      <use href="#a" transform="translate(132 60) rotate(-10) scale(.78 .72)" opacity=".87"/>
+      <use href="#a" transform="translate(113 64) rotate(-6) scale(.69 .61)"/>
+      <use href="#c" transform="translate(93 67) scale(.67 .63)" opacity=".87"/>
+      <use href="#a" transform="translate(79 68) rotate(12) scale(.57 .51)"/>
+      <use href="#a" transform="translate(67 69) rotate(30) scale(.79 .58)"/>
+      <use href="#c" transform="translate(288 5) rotate(-24) scale(1.36 -1.43)"/>
+      <use href="#a" transform="translate(264 15) rotate(-32) scale(1.32 -1.14)"/>
+      <use href="#a" transform="translate(239 24) rotate(-25) scale(1.35 -1.08)" opacity=".87"/>
+      <use href="#c" transform="translate(219 30) rotate(-19) scale(1.2 -1.09)"/>
+      <use href="#a" transform="translate(199 37) rotate(-17) scale(1.23 -1.06)"/>
+      <use href="#d" transform="translate(180 44) rotate(-28) scale(1.21 -.96)" opacity=".83"/>
+      <use href="#a" transform="translate(161 51) rotate(-12) scale(1.02 -1.05)"/>
+      <use href="#c" transform="translate(143 57) rotate(-10) scale(.98 -.93)"/>
+      <use href="#a" transform="translate(124 62) rotate(-7) scale(.93 -.77)" opacity=".81"/>
+      <use href="#a" transform="translate(104 66) scale(.81 -.67)"/>
+      <use href="#c" transform="translate(87 68) rotate(2) scale(.7 -.62)"/>
+      <use href="#c" transform="translate(71 69) rotate(-4) scale(.65 -.43)"/>
+    </g>
+  </defs>
+  <g mask="url(#tip)"><use href="#frond" transform="translate(213 -67) rotate(12) scale(1.2)" opacity=".56" filter="url(#far)"/></g>
+  <use href="#frond" transform="translate(72 -9)" filter="url(#soft)"/>
+</svg>

@@ -74,10 +74,8 @@ put() {
 }
 recorder_changed=0
 page_menu=/usr/share/luci/menu.d/luci-app-mashiro-glass.json
-lite_menu_changed=0
-cmp -s "root$page_menu" "$page_menu" || lite_menu_changed=1
-lite_menu_hash=$(sha256sum "root$page_menu" | cut -d' ' -f1)
-[ "$(cat "$base/lite-menu.hash" 2>/dev/null || :)" = "$lite_menu_hash" ] || lite_menu_changed=1
+page_menu_changed=0
+cmp -s "root$page_menu" "$page_menu" || page_menu_changed=1
 # Keep Argon's drawer bindings; only its unused full-tree fetch is deferred on
 # Mashiro's own route. Other routes and embedded native tabs use the stock tree.
 if [ -f "$menu" ] && ! grep -Fq '/* mashiro dashboard navigation */' "$menu"; then
@@ -104,20 +102,22 @@ for f in $(find root -type f); do
         if cmp -s "$f" "$target"; then continue; fi
     fi
     perm=644
-    case "$target" in /usr/libexec/rpcd/*|/usr/libexec/mashiro-measure|/usr/libexec/mashiro-node-check|/etc/init.d/mashiro-recorder|/etc/init.d/mashiro-lite) perm=755;; esac
+    case "$target" in /usr/libexec/rpcd/*|/usr/libexec/mashiro-measure|/usr/libexec/mashiro-node-check|/etc/init.d/mashiro-recorder) perm=755;; esac
     if ! cmp -s "$f" "$target"; then put "$f" "$target" "$perm"; fi
 done
-/etc/init.d/mashiro-lite enable
-/etc/init.d/mashiro-lite start
-if [ "$lite_menu_changed" = 1 ]; then
-    rm -f /tmp/luci-indexcache.*.json
-    printf '%s\n' "$lite_menu_hash" > "$base/lite-menu.hash"
+# Retire the legacy secondary dashboard after updating its LuCI route.
+if [ -x /etc/init.d/mashiro-lite ]; then /etc/init.d/mashiro-lite disable; fi
+rm -f /etc/init.d/mashiro-lite /usr/share/ucode/mashiro/lite.uc /usr/share/mashiro-glass/lite.html "$base/lite-menu.hash"
+if [ -d /tmp/mashiro-lite ] && [ ! -L /tmp/mashiro-lite ] && [ "$(ls -ldn /tmp/mashiro-lite | awk '{print $3}')" = 0 ]; then
+    rm -f /tmp/mashiro-lite/*.html /tmp/mashiro-lite/*.gz /tmp/mashiro-lite/version /tmp/mashiro-lite/.lock
+    rmdir /tmp/mashiro-lite 2>/dev/null || :
 fi
+if [ "$page_menu_changed" = 1 ]; then rm -f /tmp/luci-indexcache.*.json; fi
 # Retire the first garden prototype's 2-D foliage plate after installing the
 # instanced model generator. Current releases serve actual botanical geometry.
 if [ -f "$assets/garden-engine.js" ]; then rm -f "$assets/garden-foliage.webp" "$assets/garden-relief.png"; fi
 [ ! -e "$tmp/baseline" ] || put "$tmp/baseline" "$baseline" 644
-version=$(sha256sum "$assets/glass.css" "$assets/"*.js "$assets/garden.wgsl" "$assets/garden.glsl" "$assets/garden-"*.webp "$assets/sky-"*.webp /www/luci-static/resources/view/mashiro/dusk.js | sha256sum | cut -c1-10)
+version=$(sha256sum "$assets/glass.css" "$assets/canopy.css" "$assets/fern-shadow.svg" "$assets/"*.js "$assets/garden.wgsl" "$assets/garden.glsl" "$assets/garden-"*.webp "$assets/sky-"*.webp /www/luci-static/resources/view/mashiro/dusk.js | sha256sum | cut -c1-10)
 # Retain native templates including authentication, CSRF, notices and plugin hooks.
 sed "s/@@VERSION@@/$version/g" head-hook.ut > "$tmp/hook"
 awk -v hook="$tmp/hook" -v version="$version" '
