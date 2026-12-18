@@ -60,7 +60,8 @@ async () => {
         archive:{status:'正常',last:epoch}
     };
     window.demoSample=sample;
-    if(interactive)sample.model='ImmortalWrt · 1.2 离线预览';
+    const hosted=document.documentElement.dataset.demo==='pages';
+    if(interactive)sample.model=hosted?'在线演示 · 模拟数据':'ImmortalWrt · 1.2 离线预览';
     const ports=[
         ['WAN',2500,'Gateway','198.51.100.1'],['LAN1',2500,'Studio PC','192.0.2.10'],
         ['LAN2',1000,'Raspberry Pi','192.0.2.20'],['LAN3',100,'Lab NAS','192.0.2.30'],['LAN4',0]
@@ -228,9 +229,10 @@ async () => {
     };
     const local=new Map(),memory={getItem:k=>local.get(k)??null,setItem:(k,v)=>local.set(k,String(v)),removeItem:k=>local.delete(k)};
     window.L={url:(...parts)=>'#'+parts.join('/'),resource:path=>'/'+path,env:{}};
-    for(const name of ['designV2','selectUi','sharedUi','nodeCatalog','hardware','duskChart','telemetry','measurements','proxyDesk','duskLayout','dusk']){
-        const source=interactive?window.previewSources[name]:await (await fetch((name==='dusk'?'/view':'')+'/mashiro/'+name+'.js')).text();
-        const args=interactive?{localStorage:memory,sessionStorage:memory}:{};
+    if(interactive)window.previewSources(modules,memory);
+    else for(const name of ['designV2','selectUi','sharedUi','nodeCatalog','hardware','duskChart','telemetry','measurements','proxyDesk','duskLayout','dusk']){
+        const source=await (await fetch((name==='dusk'?'/view':'')+'/mashiro/'+name+'.js')).text();
+        const args={};
         for(const match of source.matchAll(/'require (?:mashiro\.)?(\w+)(?: as (\w+))?';/g)){
             args[match[2]||match[1]]=modules[match[1]];
         }
@@ -245,7 +247,7 @@ async () => {
             event.preventDefault();event.stopPropagation();drawer.classList.remove('active');
             const key=path.split('/').at(-1);
             const route=({clash:'nodes',ocSub:'nodes',ocLog:'nodes',network:'topology',wifi:'wireless',ocSettings:'settings'})[key];
-            if(!route||!a.closest('.mg-refnav'))return tip('原生管理页需连接路由器，离线预览不访问设备');
+            if(!route||!a.closest('.mg-refnav'))return tip('这里仅展示模拟数据，原生管理页需要连接路由器');
             if(location.hash==='#'+route)window.dispatchEvent(new HashChangeEvent('hashchange'));
             else location.hash=route;
         },true);

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="106" height="36" viewBox="0 0 106 36">
-  <title>离线体验</title>
+  <title>在线体验</title>
   <style>
     rect { fill: #EEEAFB } g { color: #6442A0 }
     @media (prefers-color-scheme: dark) {
@@ -9,6 +9,6 @@
   <rect width="106" height="36" rx="18"/>
   <g fill="currentColor">
     <path d="M5.5 4.5h13A2.5 2.5 0 0 1 21 7v10a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17V7a2.5 2.5 0 0 1 2.5-2.5ZM10 9l5 3-5 3Z" transform="translate(12 9) scale(.75)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="65" y="23" text-anchor="middle" font-family="system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600">离线体验</text>
+    <text x="65" y="23" text-anchor="middle" font-family="system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600">在线体验</text>
   </g>
 </svg>

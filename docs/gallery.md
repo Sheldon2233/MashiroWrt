@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [安装与卸载](install.md) · [演示数据](../tools/demo.js)
 
-所有预览使用同一份虚构网络数据。下方展示 MashiroWrt 自带的页面，原生 LuCI 和插件管理页由各设备已安装的组件提供。下载[离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)即可在本地体验昼夜切换、滚动和快捷菜单。
+所有预览使用同一份虚构网络数据。下方展示 MashiroWrt 自带的页面，原生 LuCI 和插件管理页由各设备已安装的组件提供。[在线体验](https://sheldon2233.github.io/MashiroWrt/)或[下载离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，试试昼夜切换、滚动和快捷菜单。
 
 ## 状态仪表盘
 
@@ -10,7 +10,7 @@
 
 [逐帧动画](theme-reveal.png) · [静态斜分对比](day-night.png) · [日间全页](full-day.png) · [夜间全页](full-night.png)
 
-动图由两张主题已稳定的离线画面合成。每一帧只替换圆形边界扫过的像素，保留对应主题的原色。实际的花瓣和流星动画可以在[离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)中体验。
+动图由两张主题已稳定的离线画面合成。每一帧只替换圆形边界扫过的像素，保留对应主题的原色。实际的花瓣和流星动画可以在[在线演示](https://sheldon2233.github.io/MashiroWrt/)中体验。
 
 | 日间首屏 | 夜间首屏 |
 | :---: | :---: |

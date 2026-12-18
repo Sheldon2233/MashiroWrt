@@ -6,14 +6,14 @@
 
 <p>
   <a href="https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0"><img src="docs/assets/release.svg" height="36" alt="下载 1.2"></a>&nbsp;
-  <a href="https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html"><img src="docs/assets/preview.svg" height="36" alt="离线体验"></a>&nbsp;
+  <a href="https://sheldon2233.github.io/MashiroWrt/"><img src="docs/assets/preview.svg" height="36" alt="在线体验"></a>&nbsp;
   <a href="docs/install.md"><img src="docs/assets/install.svg" height="36" alt="安装指南"></a>&nbsp;
   <a href="docs/gallery.md"><img src="docs/assets/gallery.svg" height="36" alt="界面图集"></a>&nbsp;
   <a href="docs/extensions.md"><img src="docs/assets/extensions.svg" height="36" alt="可选扩展"></a>&nbsp;
   <a href="https://github.com/Sheldon2233/MashiroWrt/issues"><img src="docs/assets/issues.svg" height="36" alt="问题反馈"></a>
 </p>
 
-<a href="docs/gallery.md">
+<a href="https://sheldon2233.github.io/MashiroWrt/" title="打开 MashiroWrt 在线演示">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/day-night.png">
     <img src="docs/theme-reveal.png" width="100%" alt="MashiroWrt 状态仪表盘。以右上角主题按钮为圆心，日间樱花与夜间星空依次展开。">
@@ -24,7 +24,9 @@
   <a href="docs/day.png">日间</a> · <a href="docs/dashboard.png">夜间</a> · <a href="docs/day-night.png">静态对比</a> · <a href="docs/gallery.md#完整页面">全页</a> · <a href="docs/mobile.png">手机</a>
 </p>
 
-**先在电脑上试用。** 下载[离线演示 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，用浏览器打开，点击右上角的月亮。花瓣会化作流星，穿过蕨叶之间的空隙。点击太阳，花瓣又随风落下。演示使用虚构的终端、订阅和测量数据，无需连接路由器。
+**[打开在线演示 ↗](https://sheldon2233.github.io/MashiroWrt/)**　无需下载或登录。点击右上角的月亮，看花瓣变成流星。也可以在「设备拓扑」拖动终端，或长按顶部的 OpenClash 卡片试用游戏模式。
+
+演示中的设备、地址、节点、订阅用量和日志均为虚构数据。测速和设置变更只在当前页面模拟，不会连接你的路由器或访问订阅服务。刷新页面即可重置。需要离线使用时，可[下载单文件 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)。
 
 ## 下载与安装
 
@@ -136,10 +138,13 @@ python3 tools/build.py all
 python3 -m pip install playwright pillow
 python3 -m playwright install chromium
 python3 tools/preview.py
+python3 tools/preview.py --pages
 python3 tools/render_demo.py
 ```
 
 `preview.py` 在仓库上一级生成可离线使用的 HTML，`render_demo.py` 在 `docs/` 中更新截图和动图。两者使用同一份演示数据。
+
+加上 `--pages` 可将[在线演示](https://sheldon2233.github.io/MashiroWrt/)生成到 `dist/pages/`。公开站点从 `gh-pages` 分支发布，仅包含 `index.html` 和 `.nojekyll`。生成器从本仓库打包前端、字体和场景素材，所有管理操作使用[模拟接口](tools/demo.js)。
 
 只需重建首页的昼夜动画时，运行 `python3 tools/render_demo.py --reveal-only`。[合成脚本](tools/theme-reveal.js)直接读取现有的日间和夜间原图，以主题按钮为圆心生成无损 APNG，无需启动仪表盘。
 

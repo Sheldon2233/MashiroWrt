@@ -4,7 +4,7 @@
 
 这是通过 SSH 安装的 LuCI 界面包。请使用已有的 ImmortalWrt 系统。首次安装会备份 Argon 的页头和 LuCI 菜单，将仪表盘设为默认入口，安装 RPC 权限及采样服务。
 
-想先看看界面，可以下载[离线演示 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，保存到电脑后用浏览器打开。里面的开关和测速使用模拟结果，演示文件无需上传到路由器。
+想先看看界面，可以直接[在线体验](https://sheldon2233.github.io/MashiroWrt/)，也可以[下载离线演示 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)。演示使用虚构数据，所有开关和测速仅在页面内模拟，无需登录或连接路由器。
 
 ## 1 · 确认环境
 
