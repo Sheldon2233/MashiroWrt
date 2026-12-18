@@ -1,102 +1,93 @@
-<div align="center">
+<a href="docs/gallery.md"><img align="right" src="docs/assets/mashiro.svg" width="100" height="100" alt="MashiroWrt 界面图集"></a>
 
-# 🌿 MashiroWrt
+# MashiroWrt
 
-**把流量曲线、设备拓扑和代理状态放在同一张仪表盘上。**
+为 [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) 设计的中文网络仪表盘，基于 [LuCI](https://github.com/openwrt/luci) 和 [Argon](https://github.com/jerrykuku/luci-theme-argon)。同屏查看流量曲线、终端拓扑与 OpenClash 状态。
 
-ImmortalWrt · LuCI / Argon · WebGPU / WebGL 2 · 简体中文
+<p>
+  <a href="https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0"><img src="docs/assets/release.svg" height="36" alt="下载 1.2"></a>&nbsp;
+  <a href="https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html"><img src="docs/assets/preview.svg" height="36" alt="离线体验"></a>&nbsp;
+  <a href="docs/install.md"><img src="docs/assets/install.svg" height="36" alt="安装指南"></a>&nbsp;
+  <a href="docs/gallery.md"><img src="docs/assets/gallery.svg" height="36" alt="界面图集"></a>&nbsp;
+  <a href="docs/extensions.md"><img src="docs/assets/extensions.svg" height="36" alt="可选扩展"></a>&nbsp;
+  <a href="https://github.com/Sheldon2233/MashiroWrt/issues"><img src="docs/assets/issues.svg" height="36" alt="问题反馈"></a>
+</p>
 
-**龙物 S20 系列已实机验证**　·　测试机型 CLX S20P（ARM64）
+<a href="docs/gallery.md">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/day-night.png">
+    <img src="docs/theme-reveal.png" width="100%" alt="MashiroWrt 状态仪表盘。以右上角主题按钮为圆心，日间樱花与夜间星空依次展开。">
+  </picture>
+</a>
 
-[**下载 1.2**](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0)　·　[**离线体验**](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)　·　[安装与升级](docs/install.md)　·　[界面图集](docs/gallery.md)　·　[可选扩展](docs/extensions.md)
+<p align="center">
+  <a href="docs/day.png">日间</a> · <a href="docs/dashboard.png">夜间</a> · <a href="docs/day-night.png">静态对比</a> · <a href="docs/gallery.md#完整页面">全页</a> · <a href="docs/mobile.png">手机</a>
+</p>
 
-<img src="docs/day-night.png" alt="同一时刻的 MashiroWrt 仪表盘，斜线左侧为白天，右侧为夜晚" width="100%">
+**先在电脑上试用。** 下载[离线演示 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，用浏览器打开，点击右上角的月亮。花瓣会化作流星，穿过蕨叶之间的空隙。点击太阳，花瓣又随风落下。演示使用虚构的终端、订阅和测量数据，无需连接路由器。
 
-<sub>左侧日景，右侧夜景。两边显示同一组采样。</sub>
+## 下载与安装
 
-[日间全页长图](docs/full-day.png)　·　[夜间全页长图](docs/full-night.png)　·　[手机视图](docs/mobile.png)
+**龙物 S20 系列已实机验证，测试机型为 CLX S20P（ARM64）。** 测试环境为 ImmortalWrt 25.12 Snapshot、ucode LuCI 和 Argon。其他 S20 变体及 x86_64 设备仍需核对兼容性。
 
-</div>
+这是安装到现有系统上的 LuCI 界面包。请通过 SSH 安装，**不要将压缩包刷入固件分区**。
 
-直播偶尔停顿时，先看看 WAN 下行是否突然跌落，再看 LAN 发送和 CPU 是否在同一秒发生变化。把指针移到曲线上，虚线、圆点和时间戳会标出那一刻的读数。想追溯昨晚的波动，可以把单张图切到历史区间，让另外三张继续走实时数据。
+| 设备架构 | `uname -m` | 版本 1.2.0 |
+| --- | --- | --- |
+| ARM64 · CLX S20P | `aarch64` 或 `arm64` | [下载 ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-arm64.tar.gz) |
+| AMD64 · 交叉编译 | `x86_64` | [下载 AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-amd64.tar.gz) |
 
-**先试试 1.2 的昼夜切换。** 下载[单文件演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，用桌面浏览器打开，点击右上角的月亮。风里的花瓣会收成光点，五颗流星以不同的速度穿过蕨叶间的空隙。再点击太阳，流星会变回花瓣。演示使用虚构数据，可以离线试用开关、拓扑和节点列表，无需连接路由器。
+1. 备份路由器配置，按[安装指南](docs/install.md)核对依赖，并用 [SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/SHA256SUMS) 校验安装包。
+2. 解压后运行 `sh install.sh`。从 1.1 升级也请执行完整安装，以同步游戏模式后台和 RPC 权限。
+3. 登录 LuCI，打开 `/cgi-bin/luci/admin/status/glass`。侧栏底部的「全部 LuCI 功能」可返回原生界面。
 
-## 往下滚，四张卡片还在原处
+[版本说明](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0) · [升级与卸载](docs/install.md) · [OpenClash 扩展与 Windows 回环入口](docs/extensions.md)
 
-CPU、内存、存储和 OpenClash 各自沿原列收起，顶边始终对齐侧栏。图标让出空间，次要说明淡出，数字和单位一起缩放。滚回顶部，分项占比重新展开。点击 CPU 或内存可直接定位到曲线。手机上四张卡片分为两行，右侧菜单可随时切换页面。
+## 在仪表盘上排查网络
+
+[日间完整长图](docs/full-day.png) · [夜间完整长图](docs/full-night.png) · [手机首屏](docs/mobile.png)
+
+### 卡顿时，先对齐时间
+
+把鼠标放在曲线上，竖线和圆点会标出那一刻的读数。可以把 WAN 切到历史区间，查看下行跌落的时刻，另外三张图继续显示实时数据。向下滚动时，顶部四张卡片沿原列收起，与侧栏保留相同的上边距。
 
 | 日间 · 展开与收起 | 夜间 · 展开与收起 |
 | :---: | :---: |
 | [![日间卡片滚动动画](docs/fold-day.gif)](docs/fold-day.gif) | [![夜间卡片滚动动画](docs/fold.gif)](docs/fold.gif) |
 
-## 从网口一直看到应用
+### 接入设备后，点选网口
 
-新设备接入后，先看哪个网口亮起、协商到了多少速率。再看右侧拓扑，找到对应终端，点击地址旁的图标就能复制 IP 或 MAC。
+查看协商速率，按接口筛选终端，一键复制 IP 或 MAC。拓扑中的设备可以拖动，点击即可查看详情。
 
-![各端口连接状态、终端地址和上下游拓扑](docs/network-day.png)
+<a href="docs/gallery.md#端口与拓扑">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/network-night.png">
+    <img src="docs/network-day.png" width="100%" alt="接口、协商速率、终端地址和上下游拓扑">
+  </picture>
+</a>
 
-点选一个网口，终端列表就只显示这个端口下的设备。网口灯的颜色对应链路速率，轻微的明暗变化提示连接状态。
+[查看端口切换动图](docs/port-selection.gif) · [无线与常用配置](docs/settings.png) · [存储空间及物理分区](docs/storage.png)
 
-![在 2.5 Gbps 和 1 Gbps 网口之间切换](docs/port-selection.gif)
+### OpenClash · 按策略组测速
 
-### OpenClash · 一个策略组的一次测速
+选中策略组后，一键测量组内节点，点击列名按延迟排序。示例中的「云杉」有 16 条线路，13 条通过 IPv6 HTTPS 探测。当前选中的「新加坡 · 晨光 02」延迟为 46 ms。右侧同时显示用量和运行日志。
 
-下面是虚构的「云杉」订阅。16 条线路已按延迟排序，其中 13 条通过 IPv6 HTTPS 探测。示例里「新加坡 · 晨光 02」以 46 ms 处于选中状态。右侧显示该订阅剩余的 73.5 GB 流量和运行日志。切换策略组后，可以再按国家、协议或延迟查找线路。
+<a href="docs/gallery.md#openclash-控制台">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/openclash-night.png">
+    <img src="docs/openclash-day.png" width="100%" alt="虚构订阅的节点、IPv6 TCP 状态、延迟、用量和运行日志">
+  </picture>
+</a>
 
-![OpenClash 演示，含虚构节点、IPv6 TCP 状态、延迟、订阅用量与示例日志](docs/openclash-night.png)
+**订阅与隐私**　首页读取本地记录。安装[订阅扩展](docs/extensions.md)后，手动点击「刷新订阅」或「查询用量」才会访问订阅链接。每个订阅独立计算滚动 24 小时内的 50 次请求上限，重定向逐跳计数。总量未知时不显示虚构百分比。实际管理页包含设备和线路信息，分享截图前请检查这些字段。
 
-<sub>图中的节点、订阅、地址、测速和日志均为演示数据。[查看日间控制台](docs/openclash-day.png)</sub>
+### 游戏模式 · 实验功能
 
-### 游戏模式 · 临时让整台路由器直连
+右键或长按顶部 OpenClash 卡片，或直接在控制台切换「游戏模式」。开启后暂停 OpenClash，检查代理规则、默认路由和 DNS。退出时恢复原有策略、UDP 和接管设置，并回读运行状态。
 
-在 OpenClash 控制台右侧切换「游戏模式」，或在顶部 OpenClash 卡片上右键、长按，打开快捷菜单。开关只在具备相应权限的设备上可用。
+**开关影响整台路由器，现有代理连接可能中断。** 路由、NAT 和防火墙保留。双向切换和失败回退已通过隔离模拟，游戏中的时延与丢包改善尚未实测。[工作方式与恢复步骤](docs/install.md#游戏模式)
 
-<div align="center">
-<img src="docs/game-mode.gif" width="334" alt="离线演示从规则和 TUN 切到直连、关闭接管，再恢复原模式">
-</div>
-
-开启后，路由器调用原生 OpenClash 停止服务，检查代理规则、默认路由和本地 DNS。面板显示「直连」与「关闭」，暂时锁住冲突选项。退出时恢复此前的策略、UDP 和接管设置，再回读运行状态。原本关闭的核心保持关闭。
-
-**这会影响该路由器下的所有终端。** 现有代理连接可能中断，建议在进入游戏前切换。保留路由、NAT 和防火墙。游戏模式是实验功能，已模拟验证双向切换和失败回退，实际时延与丢包改善尚未实测。[工作方式与恢复步骤](docs/install.md#游戏模式)
-
-### 完整仪表盘 · 从页头到页尾
-
-点击任一长图可放大。两张图均展开了设备详情和初始状态对照，包含测速、接口、拓扑、无线控制与订阅面板。
-
-| 日间 | 夜间 |
-| :---: | :---: |
-| [![日间完整仪表盘](docs/full-day.png)](docs/full-day.png) | [![夜间完整仪表盘](docs/full-night.png)](docs/full-night.png) |
-
-### 常用配置与存储
-
-| 统一管理无线、DHCP 和采样设置 | 查看容量构成与物理分区 |
-| :---: | :---: |
-| [![常用配置](docs/settings.png)](docs/settings.png) | [![存储空间与分区](docs/storage.png)](docs/storage.png) |
-
-[夜间常用配置](docs/settings-night.png)　·　[夜间接口与拓扑](docs/network-night.png)
-
-## 读图指南
-
-| 想看什么 | 从哪里开始 |
-| --- | --- |
-| 新接的开发板分到了哪个地址 | 打开接口面板，查看链路速率、IP 和 MAC。点击复制图标，或在拓扑图中拖动设备查看详情。 |
-| 内存为什么看起来占满了 | 分开看已用、可回收估算与空闲内存，再对照进程 RSS 和历史曲线。 |
-| 家里的 Wi-Fi 是否在工作 | 在无线控制条查看各频段状态，也可从常用配置页提交更改。保存和应用通过 LuCI 完成。 |
-| 哪条线路响应更快 | 在 OpenClash 面板选中策略组，按延迟排序，查看并发探测结果及 IPv6 HTTPS 标签。 |
-
-## 快速上手
-
-**龙物 S20 系列**的实机验证环境为 CLX S20P、ImmortalWrt 25.12 Snapshot、ucode LuCI 与 Argon。其他 S20 变体及 x86_64 设备请先核对架构、主题模板与依赖。[完整安装指南](docs/install.md)
-
-| `uname -m` | 下载 |
-| --- | --- |
-| `aarch64` 或 `arm64` | [ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-arm64.tar.gz) |
-| `x86_64` | [AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-amd64.tar.gz) |
-
-安装后，登录 LuCI 并打开 `/cgi-bin/luci/admin/status/glass`。侧栏的「全部 LuCI 功能」通往原生界面。
-
-从 1.1 升级到 1.2 时，请按[安装指南](docs/install.md)第 2、3 节操作，同时更新 RPC 权限和后端。只替换界面文件不会安装游戏模式。
+<p align="center"><a href="docs/install.md#游戏模式"><img src="docs/game-mode.gif" width="334" alt="游戏模式从规则和 TUN 切到直连、关闭接管，再恢复原模式"></a></p>
 
 ## 一次采样，多处查看
 
@@ -105,7 +96,10 @@ CPU、内存、存储和 OpenClash 各自沿原列收起，顶边始终对齐侧
 | 一个采样器读取系统和接口计数器，原子替换内存快照。多个标签页共享数据。 | 曲线绘制、卡片动画和拓扑交互。滚动过程中无需逐帧访问路由器。 |
 | 默认约每 3 秒采样一次。低内存时延长间隔。独立挂载的可写 `/opt` 可保存约 24 小时历史。 | 蕨园由实例化叶片和多层景深组成。浏览器支持时使用独立 Worker 和 OffscreenCanvas 绘制。 |
 
-**一次开发实测**　同一台四核 ARM64 路由器，桌面 Chrome 模拟 390 × 844 视口，登录后各测两次。表中记录从导航到首屏读数出现的耗时和打开阶段最高一秒的整机 CPU 使用率。测试机启用了可选的 LuCI 功能缓存。
+<details>
+<summary>展开首屏加载与 CPU 使用率测试记录</summary>
+
+同一台四核 ARM64 路由器，桌面 Chrome 模拟 390 × 844 视口，登录后各测两次。表中记录从导航到首屏读数出现的耗时和打开阶段最高一秒的整机 CPU 使用率。测试机启用了可选的 LuCI 功能缓存。
 
 | 开发版本 | 首屏读数 | 整机 CPU 峰值 |
 | --- | ---: | ---: |
@@ -114,11 +108,7 @@ CPU、内存、存储和 OpenClash 各自沿原列收起，顶边始终对齐侧
 
 这些数字来自开发环境，当前发布包经过通用化处理。无线延迟、插件版本、浏览器和设备都会影响实际表现。
 
-## 订阅和隐私
-
-首页读取本地状态。启用可选的 OpenClash 扩展后，「刷新订阅」和「查询用量」才发出手动请求。每个订阅独立计算滚动 24 小时内的 50 次上限，重定向逐跳计数。用量取自服务端响应头或订阅备注，总量未知时界面不猜测百分比。[扩展兼容性与数据流](docs/extensions.md)
-
-截图和动图由[离线演示脚本](tools/demo.js)生成。示例使用虚构线路、文档专用地址和本地管理的示例 MAC。实际部署后，管理页会展示你自己的终端和线路信息，分享截图前请检查这些字段。
+</details>
 
 ## 从源码构建
 
@@ -127,6 +117,9 @@ CPU、内存、存储和 OpenClash 各自沿原列收起，顶边始终对齐侧
 ```sh
 python3 tools/build.py all
 ```
+
+<details>
+<summary>项目目录与演示渲染</summary>
 
 | 目录 | 内容 |
 | --- | --- |
@@ -148,4 +141,10 @@ python3 tools/render_demo.py
 
 `preview.py` 在仓库上一级生成可离线使用的 HTML，`render_demo.py` 在 `docs/` 中更新截图和动图。两者使用同一份演示数据。
 
-本项目采用 [GPL-3.0](LICENSE)。字体及第三方组件说明见 [NOTICE](NOTICE.md)。
+只需重建首页的昼夜动画时，运行 `python3 tools/render_demo.py --reveal-only`。[合成脚本](tools/theme-reveal.js)直接读取现有的日间和夜间原图，以主题按钮为圆心生成无损 APNG，无需启动仪表盘。
+
+</details>
+
+## 项目链接
+
+[问题反馈](https://github.com/Sheldon2233/MashiroWrt/issues) · [提交记录](https://github.com/Sheldon2233/MashiroWrt/commits/main/) · [演示数据](tools/demo.js) · [GPL-3.0](LICENSE) · [字体与第三方说明](NOTICE.md)

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="106" height="36" viewBox="0 0 106 36">
+  <title>问题反馈</title>
+  <style>
+    rect { fill: #E9F3F0 } g { color: #215E53 }
+    @media (prefers-color-scheme: dark) {
+      rect { fill: #203931 } g { color: #AAE5D1 }
+    }
+  </style>
+  <rect width="106" height="36" rx="18"/>
+  <g fill="currentColor">
+    <path d="M6.5 4h11A3.5 3.5 0 0 1 21 7.5v6a3.5 3.5 0 0 1-3.5 3.5H12l-6 4v-4.1a3.5 3.5 0 0 1-3-3.4v-6A3.5 3.5 0 0 1 6.5 4ZM8 10.5h.1m3.9 0h.1m3.9 0h.1" transform="translate(12 9) scale(.75)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="65" y="23" text-anchor="middle" font-family="system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600">问题反馈</text>
+  </g>
+</svg>

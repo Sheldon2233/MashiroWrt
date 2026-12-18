@@ -6,6 +6,12 @@
 
 ## 状态仪表盘
 
+[![从右上角的主题按钮展开，先切到夜间，再回到日间](theme-reveal.png)](theme-reveal.png)
+
+[逐帧动画](theme-reveal.png) · [静态斜分对比](day-night.png) · [日间全页](full-day.png) · [夜间全页](full-night.png)
+
+动图由两张主题已稳定的离线画面合成。每一帧只替换圆形边界扫过的像素，保留对应主题的原色。实际的花瓣和流星动画可以在[离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)中体验。
+
 | 日间首屏 | 夜间首屏 |
 | :---: | :---: |
 | [![日间首屏](day.png)](day.png) | [![夜间首屏](dashboard.png)](dashboard.png) |

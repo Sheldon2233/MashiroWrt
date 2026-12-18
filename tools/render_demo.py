@@ -1,6 +1,7 @@
 """Render the shipped LuCI components against an isolated, fictional data set."""
 import io
 import os
+import argparse
 from pathlib import Path
 import base64
 from PIL import Image
@@ -155,6 +156,21 @@ def game_motion(page):
     page.keyboard.press('Escape')
 
 
+def reveal(browser, origin):
+    """Build the README animation from the two finished local PNGs only."""
+    page = browser.new_page()
+    page.route('**/*',lambda route:route.abort())
+    try:
+        def data(name):
+            return 'data:image/png;base64,'+base64.b64encode((DOC/name).read_bytes()).decode()
+        encoded = page.evaluate((ROOT/'tools/theme-reveal.js').read_text('utf8'), {
+            'day':data('day.png'), 'night':data('dashboard.png'), **origin,
+        })
+        (DOC/'theme-reveal.png').write_bytes(base64.b64decode(encoded))
+    finally:
+        page.close()
+
+
 def cover(browser):
     # Composite the two offline renders in CSS at identical physical coordinates.
     page=browser.new_page(viewport={'width':1440,'height':938})
@@ -182,6 +198,11 @@ def render(page):
         theme(page,mode)
         screenshot(page,still)
         motion(page,gif)
+    center = page.locator('.mg-theme-switch').evaluate("""button=>{
+        const b=button.getBoundingClientRect();
+        return {x:b.left+b.width/2,y:b.top+b.height/2};
+    }""")
+    reveal(page.context.browser, center)
     cover(page.context.browser)
     game_motion(page)
     page.evaluate("document.querySelectorAll('.mg-detail').forEach(e=>e.open=true)")
@@ -220,8 +241,16 @@ def render(page):
 
 
 if __name__ == '__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--reveal-only',action='store_true',help='Reuse the 1440×938 offline theme plates')
+    args=parser.parse_args()
     with sync_playwright() as api:
         browser=api.chromium.launch(executable_path=os.getenv('CHROME_PATH'),headless=True)
+        if args.reveal_only:
+            # 16 px right gutter, 40 px button, 1.6vw top inset.
+            reveal(browser, {'x':1404,'y':43.03125})
+            browser.close()
+            raise SystemExit(0)
         page=browser.new_page(viewport={'width':1440,'height':938},device_scale_factor=1,
                               timezone_id='Asia/Shanghai',locale='zh-CN')
         errors=[]

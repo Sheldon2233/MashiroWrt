@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="106" height="36" viewBox="0 0 106 36">
+  <title>下载 1.2</title>
+  <style>
+    rect { fill: #126751 } g { color: #FFFFFF }
+    @media (prefers-color-scheme: dark) {
+      rect { fill: #91E2BF } g { color: #103930 }
+    }
+  </style>
+  <rect width="106" height="36" rx="18"/>
+  <g fill="currentColor">
+    <path d="M12 3v11m-4.5-4.4L12 14l4.5-4.4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2" transform="translate(12 9) scale(.75)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="65" y="23" text-anchor="middle" font-family="system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600">下载 1.2</text>
+  </g>
+</svg>
