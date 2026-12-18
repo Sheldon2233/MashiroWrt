@@ -1,9 +1,14 @@
 // Three instanced botanical batches, a real depth buffer, and a bounded RGB/depth
 // pyramid. Only one uniform block changes per frame. No renderer samples the DOM.
 const skyUrl=name=>{const u=new URL(name,import.meta.url);u.search=new URL(import.meta.url).search;return u.href;};
-async function loadSkyBitmaps(flip=false){
+async function loadSkyBitmaps(flip=false,onSky){
     const opt=flip?{imageOrientation:'flipY'}:undefined;
-    const one=async name=>{try{const r=await fetch(skyUrl(name));if(!r.ok)return null;return await createImageBitmap(await r.blob(),opt);}catch(_){return null;}};
+    const one=async name=>{try{
+        const r=await fetch(skyUrl(name));if(!r.ok)return null;
+        const blob=await r.blob();
+        if(name==='sky-dark.webp')onSky?.(blob);
+        return await createImageBitmap(blob,opt);
+    }catch(_){return null;}};
     const [day,night]=await Promise.all([one('sky-light.webp'),one('sky-dark.webp')]);
     return {day,night};
 }
@@ -28,11 +33,14 @@ function sizes(canvas){
     return out;
 }
 function level(index,canvas,data){return index<2?index:(data[6]>.65&&canvas.width>475?3:2);}
-// Water on the glass can move without redrawing thousands of leaves behind it.
+// Reuse the leaf geometry while only the panel masks and rear layers move.
 function sceneChanges(){
     let lastWind=0,lastTail=0,lastTime=0,lastTheme=-1,lastLod=-1,lastPose=-1,wasActive=false;
     return (data,resized,canvas)=>{
         const [t,w,tail,night]=data,active=Math.abs(w)+Math.abs(tail)>.007,lod=level(2,canvas,data);
+        // The cached scene can drive several panel-only frames at high refresh rates.
+        if(!resized && night===lastTheme && lod===lastLod && active && wasActive &&
+            t-lastTime < (data[6] > .65 ? .012 : .021))return false;
         if(!resized&&night===lastTheme&&lod===lastLod&&Math.abs(data[5]-lastPose)<.00003&&active===wasActive&&
            (!active||(Math.abs(w-lastWind)<.00025&&Math.abs(tail-lastTail)<.00025&&t-lastTime<.006)))return false;
         lastWind=w;lastTail=tail;lastTheme=night;lastTime=t;lastLod=lod;lastPose=data[5];wasActive=active;return true;
@@ -49,13 +57,14 @@ export async function gpu(canvas,load,art,lost){
         const b=device.createBuffer({size:data.byteLength,usage:usage|GPUBufferUsage.COPY_DST});buffers.push(b);device.queue.writeBuffer(b,0,data);return b;
     }
     try{
-        const [wgsl,skyMaps]=await Promise.all([load('garden.wgsl'),loadSkyBitmaps()]);
+        const [wgsl,skyMaps]=await Promise.all([load('garden.wgsl'),loadSkyBitmaps(false,art.onSky)]);
         const module=device.createShaderModule({code:wgsl});
         const depth='depth24plus',rgba='rgba8unorm';
         const attr=Array.from({length:5},(_,i)=>({shaderLocation:i+1,offset:i*16,format:'float32x4'}));
         const vert=[{arrayStride:8,attributes:[{shaderLocation:0,offset:0,format:'float32x2'}]},{arrayStride:80,stepMode:'instance',attributes:attr}];
         const pipeline=(vs,fs,target,layout=[],ds,topology='triangle-list')=>device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:vs,buffers:layout},
-            fragment:{module,entryPoint:fs,targets:[{format:target,...(fs==='panelFS'?{blend:{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}}:{})}]},primitive:{topology,cullMode:'none'},...(ds?{depthStencil:ds}:{})});
+            fragment:{module,entryPoint:fs,constants:fs==='raw'||fs==='animateRear'?{openSky:!!art.openSky}:{},
+                targets:[{format:target,...(fs==='panelFS'?{blend:{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}}:{})}]},primitive:{topology,cullMode:'none'},...(ds?{depthStencil:ds}:{})});
         const sky=await pipeline('vs','sk',rgba,[],{format:depth,depthWriteEnabled:false,depthCompare:'always'});
         const plant=await pipeline('pv','pf',rgba,vert,{format:depth,depthWriteEnabled:true,depthCompare:'less-equal'});
         const underDepth={format:depth,depthWriteEnabled:false,depthCompare:'always'};
@@ -67,7 +76,7 @@ export async function gpu(canvas,load,art,lost){
         const material=art.panes?await pipeline('vs','fs',rgba):glass;
         const raw=art.panes?await pipeline('vs','raw',format):null;
         context=canvas.getContext('webgpu');if(!context)throw Error('WebGPU canvas unavailable');
-        context.configure({device,format,alphaMode:'opaque'});
+        context.configure({device,format,alphaMode:art.openSky?'premultiplied':'opaque'});
         const uniform=buffer(new Float32Array(12),GPUBufferUsage.UNIFORM),vertices=buffer(mesh.grid,GPUBufferUsage.VERTEX),
             instances=buffer(art.plants.data,GPUBufferUsage.VERTEX),indices=buffer(mesh.indices,GPUBufferUsage.INDEX);
         const placement=art.panes?buffer(new Float32Array(16*16),GPUBufferUsage.VERTEX):null;
@@ -96,7 +105,7 @@ export async function gpu(canvas,load,art,lost){
             passes=views.slice(0,-1).map(v=>group(blur,[[1,v],[6,sampler]]));
             glassGroup=group(material,[[0,globals],...views.map((v,i)=>[i+1,v]),[6,sampler]]);
             if(art.panes){matTex=device.createTexture({size:size[1],format:rgba,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});matView=matTex.createView();panelGroup=group(glass,[[1,matView],[6,sampler]]);}
-            if(raw)rawGroup=group(raw,[[1,views[0]],[6,sampler]]);
+            if(raw)rawGroup=group(raw,[[0,globals],[1,views[0]],[6,sampler]]);
         }
         const attach=v=>({view:v,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]});
         device.lost.then(()=>{if(!closed)lost();});
@@ -121,7 +130,7 @@ export async function gpu(canvas,load,art,lost){
                 if(farNight!==data[3]){foliage(planeViews[0],0,sky,skyGroup);foliage(planeViews[1],1,farUnder,farBaseGroup);farNight=data[3];}
                 foliage(planeViews[2],2,nearUnder,nearBaseGroup);
             }
-            const optics=rebuild||!frame||Math.abs(data[0]-lastGlass)>.55;
+            const optics=rebuild||!frame||Math.abs(data[0]-lastGlass)>1.25;
             if(optics){
                 triangle(views[0],assemble,sceneGroup);lastGlass=data[0];
                 for(let i=0;i<passes.length;i++)triangle(views[i+1],blur,passes[i]);
@@ -147,7 +156,7 @@ export async function gpu(canvas,load,art,lost){
 }
 
 export async function gl2(canvas,load,art,lost){
-    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
+    const gl=canvas.getContext('webgl2',{alpha:!!art.openSky,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
     if(!gl)throw Error('WebGL2 unavailable');
     const mesh=leafMesh(),programs=[],shaders=[],buffers=[],vaos=[],skyTextures=[],batches=art.plants.batches.map(b=>({...b}));
     let closed=false,fence=null,targets=[],planes=[],depth=null,matTarget=null,farNight=-1,lastGlass=-99,key='',lastPlacement=-1;
@@ -161,7 +170,7 @@ export async function gl2(canvas,load,art,lost){
     function texture(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;}
     try{
-        const [src,skyMaps]=await Promise.all([load('garden.glsl'),loadSkyBitmaps(true)]),sections={};
+        const [src,skyMaps]=await Promise.all([load('garden.glsl'),loadSkyBitmaps(true,art.onSky)]),sections={};
         for(const block of src.replace(/\r/g,'').split(/^\/\/@@ /m).slice(1)){
             const newline=block.indexOf('\n');sections[block.slice(0,newline)]=block.slice(newline+1);
         }
@@ -183,6 +192,7 @@ export async function gl2(canvas,load,art,lost){
         const farUnder=await program(common,'far-under'),nearUnder=await program(common,'near-under'),assemble=await program(common,'assemble'),
             rearFast=art.panes?await program(common,'animate-rear'):null;
         for(const prog of [farUnder,nearUnder,assemble,rearFast])if(prog){gl.useProgram(prog.p);['scene','levelA','levelB'].forEach((n,i)=>gl.uniform1i(gl.getUniformLocation(prog.p,n),i));}
+        for(const prog of [raw,rearFast])if(prog){gl.useProgram(prog.p);gl.uniform1i(gl.getUniformLocation(prog.p,'openSky'),art.openSky?1:0);}
         gl.useProgram(sky.p);gl.uniform1i(gl.getUniformLocation(sky.p,'scene'),0);gl.uniform1i(gl.getUniformLocation(sky.p,'levelA'),1);
         const uploadSky=bmp=>{const t=texture();skyTextures.push(t);
             if(bmp){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bmp);bmp.close();}
@@ -254,7 +264,7 @@ export async function gl2(canvas,load,art,lost){
                 foliage(planes[2],2,nearUnder);
             }
             gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
-            const optics=rebuild||!frame||Math.abs(data[0]-lastGlass)>.55;
+            const optics=rebuild||!frame||Math.abs(data[0]-lastGlass)>1.25;
             if(optics){
                 target(targets[0]);use(assemble,data);planes.forEach((t,i)=>bind(t.tex,i));gl.drawArrays(gl.TRIANGLES,0,3);lastGlass=data[0];
                 gl.useProgram(blur.p);
@@ -262,14 +272,14 @@ export async function gl2(canvas,load,art,lost){
                 if(frame){target(matTarget);use(material,data);targets.forEach((t,i)=>bind(t.tex,i));gl.drawArrays(gl.TRIANGLES,0,3);}
             }
             target(null);gl.bindVertexArray(null);
-            if(frame){if(optics){gl.useProgram(raw.p);bind(targets[0].tex,0);}else{use(rearFast,data);planes.forEach((t,i)=>bind(t.tex,i));}gl.drawArrays(gl.TRIANGLES,0,3);}
+            if(frame){if(optics){use(raw,data);bind(targets[0].tex,0);}else{use(rearFast,data);planes.forEach((t,i)=>bind(t.tex,i));}gl.drawArrays(gl.TRIANGLES,0,3);}
             use(glass,data);if(frame)bind(matTarget.tex,0);else targets.forEach((t,i)=>bind(t.tex,i));
             if(frame){
                 frame.rawUpdated=rebuild;
                 if(frame.count){
                     gl.bindVertexArray(panelVAO);
                     if(lastPlacement!==frame.revision){gl.bindBuffer(gl.ARRAY_BUFFER,placement);gl.bufferSubData(gl.ARRAY_BUFFER,0,frame.vertices);lastPlacement=frame.revision;}
-                    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,frame.count);gl.disable(gl.BLEND);gl.bindVertexArray(null);
+                    gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,frame.count);gl.disable(gl.BLEND);gl.bindVertexArray(null);
                 }
             }else gl.drawArrays(gl.TRIANGLES,0,3);
             fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();return true;

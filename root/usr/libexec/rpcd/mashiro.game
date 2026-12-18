@@ -1,0 +1,284 @@
+#!/bin/sh
+# Only game_status and set_game are exposed by rpcd. No user-provided
+# interface, address, command or configuration value reaches the worker.
+umask 077
+BASE=/etc/mashiro-glass
+SAVE=$BASE/game.state
+RUN=/var/run/mashiro-game
+OC=/etc/init.d/openclash
+DNS=/etc/init.d/dnsmasq
+DS='dhcp.@dnsmasq[0]'
+SELF=/usr/libexec/rpcd/mashiro.game
+MODES=/usr/libexec/rpcd/mashiro.proxy
+
+case "$1" in
+  list) echo '{"game_status":{},"set_game":{"enabled":true}}'; exit 0;;
+esac
+
+get() { uci -q get "$1"; }
+online() { pidof clash clash_meta mihomo >/dev/null 2>&1; }
+watchdog() {
+    ubus -t 3 call service list '{"name":"openclash-watchdog"}' 2>/dev/null |
+        jsonfilter -e '@.*.instances.*.running' | grep -qx true
+}
+route4() { ip -4 route show default | grep -q '^default .*dev '; }
+route6() { ip -6 route show default | grep -q '^default .*dev '; }
+configured() {
+    local p
+    p=$(get openclash.config.config_path)
+    case "$p" in /etc/openclash/config/*.yaml|/etc/openclash/config/*.yml) [ -s "$p" ];; *) return 1;; esac
+}
+pending() {
+    uci -q changes | grep -Eq '^-?(openclash|dhcp|firewall|network)\.'
+}
+clean_path() {
+    local rules chains
+    ! online && ! watchdog || return 1
+    rules=$(ip -4 rule show && ip -6 rule show) || return 1
+    ! echo "$rules" | grep -Eq 'fwmark 0x162( |/)|lookup (354|0x162)( |$)' || return 1
+    ! ip link show dev utun >/dev/null 2>&1 || return 1
+    chains=$(nft list chains 2>/dev/null) || return 1
+    ! echo "$chains" | grep -Eiq 'chain openclash' || return 1
+    if echo "$chains" | grep -q 'table inet dnsmasq'; then
+        ! nft list table inet dnsmasq 2>/dev/null | grep -qi 'redirect to' || return 1
+    fi
+    return 0
+}
+direct_dns() {
+    local upstream port
+    pidof dnsmasq >/dev/null || return 1
+    port=$(get openclash.config.dns_port); port=${port:-7874}
+    upstream=$(get "$DS.server")
+    case "$upstream" in *"127.0.0.1#$port"*|*"::1#$port"*) return 1;; esac
+    [ "$(get "$DS.dns_redirect")" != 1 ] || return 1
+    if [ "$(get "$DS.noresolv")" = 1 ]; then
+        [ -n "$upstream" ] || return 1
+    else
+        local file
+        file=$(get "$DS.resolvfile")
+        [ -s "${file:-/tmp/resolv.conf.d/resolv.conf.auto}" ] || return 1
+    fi
+    return 0
+}
+# No flowtable stacking, shaping, NFQUEUE, NAT or verdict changes. Only mark
+# best-effort interactive packets on the routed LAN/WAN path. The MediaTek
+# fast path can bypass these hints entirely. Six wired ports share br-lan.
+device() {
+    local dev
+    dev=$(ubus -t 3 call "network.interface.$1" status 2>/dev/null | jsonfilter -e '@.l3_device')
+    case "$dev" in ''|*[!a-zA-Z0-9_.-]*) return 1;; esac
+    printf '%s' "$dev"
+}
+ruleset() {
+    local lan wan wan6 out
+    lan=$(device lan) && wan=$(device wan) && [ "$lan" != "$wan" ] || return 1
+    wan6=$(device wan6) || wan6=''
+    out="\"$wan\""
+    if [ -n "$wan6" ] && [ "$wan6" != "$wan" ] && [ "$wan6" != "$lan" ]; then out="$out, \"$wan6\""; fi
+    cat <<EOF
+table inet mashiro_game {
+    chain interactive {
+        ip dscp cs0 ip dscp set cs4 meta priority set 6 counter
+        ip6 dscp cs0 ip6 dscp set cs4 meta priority set 6 counter
+    }
+    chain forward_hint {
+        type filter hook forward priority -145; policy accept;
+        iifname "$lan" oifname { $out } meta l4proto { tcp, udp } meta length <= 768 jump interactive
+        iifname { $out } oifname "$lan" meta l4proto { tcp, udp } meta length <= 768 jump interactive
+    }
+}
+EOF
+}
+hints() { nft list chain inet mashiro_game forward_hint >/dev/null 2>&1; }
+apply_hints() {
+    local spec
+    hints && return 0
+    spec=$(ruleset) || return 1
+    printf '%s\n' "$spec" | nft -f -
+}
+remove_hints() {
+    if hints; then nft delete table inet mashiro_game || return 1; fi
+    return 0
+}
+save_state() {
+    printf '%s %s %s\n' "$1" "$previous" "$redirect" > "$SAVE.next" &&
+        mv -f "$SAVE.next" "$SAVE"
+}
+load_state() {
+    read -r phase previous redirect < "$SAVE" || return 1
+    case "$phase" in entering|active|leaving) ;; *) return 1;; esac
+    case "$previous" in 1|0) ;; *) return 1;; esac
+    case "$redirect" in 0|1|unset) ;; *) return 1;; esac
+}
+write_job() {
+    printf '%s %s %s\n' "$1" "${2:-none}" "${3:-false}" > "$RUN/job.next" &&
+        mv -f "$RUN/job.next" "$RUN/job"
+}
+report() {
+    local state reason rolled owned v6 hnat priority
+    state=off; reason=none; rolled=false; owned=false; v6=false; hnat=false; priority=false
+    [ ! -f "$RUN/job" ] || read -r state reason rolled < "$RUN/job"
+    [ ! -f "$SAVE" ] || owned=true
+    case "$state" in
+      entering|leaving)
+        if flock -n 9; then state=error; reason=interrupted; fi;;
+      error) ;;
+      *)
+        if [ "$owned" = true ]; then
+            if ! load_state || [ "$phase" != active ]; then state=error; reason=interrupted
+            elif [ "$(get openclash.config.enable)" != 0 ] || ! clean_path; then state=error; reason=changed
+            elif ! route4; then state=error; reason=wan
+            elif ! direct_dns; then state=error; reason=dns
+            else
+                state=on
+                route6 && v6=true
+                grep -qs '^enabled' /sys/kernel/debug/hnat/hook_toggle && hnat=true
+                hints && priority=true
+            fi
+        else state=off; fi;;
+    esac
+    printf '{"state":"%s","owned":%s,"reason":"%s","rolledBack":%s,"v6":%s,"hnat":%s,"priority":%s}\n' \
+        "$state" "$owned" "$reason" "$rolled" "$v6" "$hnat" "$priority"
+}
+set_redirect() {
+    local current
+    current=$(get "$DS.dns_redirect") || current=unset
+    [ "$current" = "$1" ] && return 0
+    if [ "$1" = unset ]; then uci -q delete "$DS.dns_redirect" || return 1
+    else uci -q set "$DS.dns_redirect=$1" || return 1; fi
+    uci -q commit dhcp
+}
+set_oc() {
+    [ "$(get openclash.config.enable)" = "$1" ] && return 0
+    uci -q set "openclash.config.enable=$1" && uci -q commit openclash
+}
+oc() { timeout -k 10 110 "$OC" "$1" 9>&-; }
+dns_restart() { timeout -k 5 30 "$DNS" restart 9>&-; }
+# The core's own stop path saves selectors, tears down TUN, policy routing,
+# firewall rules and watchdog, then restores its original DNS configuration.
+stop_proxy() {
+    set_redirect 0 && set_oc 0 || return 1
+    if online || watchdog || [ "$(get openclash.config.redirect_dns)" = 1 ]; then
+        oc stop || return 1
+    else
+        dns_restart || return 1
+    fi
+    return 0
+}
+await_dns() {
+    local try
+    for try in 1 2 3; do
+        if direct_dns && timeout 5 nslookup www.qq.com 127.0.0.1 >/dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+restore() {
+    local try
+    load_state && save_state leaving || return 1
+    remove_hints || return 1
+    "$MODES" game-restore || return 1
+    set_redirect "$redirect" || return 1
+    if [ "$previous" = 1 ]; then
+        configured && set_oc 1 || return 1
+        if ! online; then oc start || return 1
+        else dns_restart || return 1; fi
+        for try in $(seq 1 32); do
+            if online && watchdog && pidof dnsmasq >/dev/null && [ "$(get openclash.config.enable)" = 1 ]; then
+                if [ "$(get openclash.config.enable_redirect_dns)" != 1 ] || [ "$(get openclash.config.redirect_dns)" = 1 ]; then
+                    if "$MODES" game-verify; then rm -f "$SAVE" "$BASE/game.modes"; return 0; fi
+                fi
+            fi
+            sleep 1
+        done
+        return 1
+    fi
+    set_oc 0 || return 1
+    if online || watchdog; then oc stop || return 1; else dns_restart || return 1; fi
+    "$MODES" game-verify || return 1
+    rm -f "$SAVE" "$BASE/game.modes"
+}
+abort_entry() {
+    if restore; then write_job error "$1" true
+    else
+        stop_proxy || :
+        write_job error recover
+    fi
+}
+enter() {
+    local had6=0
+    if pending; then write_job error pending; return; fi
+    [ -x "$OC" ] && [ -x "$DNS" ] && [ -x "$MODES" ] && [ -d "$BASE" ] &&
+        command -v nft && command -v timeout && command -v nslookup && command -v ip ||
+        { write_job error unsupported; return; }
+    if nft list table inet mashiro_game >/dev/null 2>&1; then write_job error conflict; return; fi
+    previous=$(get openclash.config.enable)
+    redirect=$(get "$DS.dns_redirect") || redirect=unset
+    case "$redirect" in 0|1|unset) ;; *) write_job error unsupported; return;; esac
+    case "$previous" in
+      1) online || { write_job error conflict; return; }
+         configured || { write_job error profile; return; };;
+      0) if online || watchdog; then write_job error conflict; return; fi;;
+      *) write_job error unsupported; return;;
+    esac
+    route4 || { write_job error wan; return; }
+    route6 && had6=1
+    "$MODES" game-save || { write_job error conflict; return; }
+    save_state entering || { rm -f "$BASE/game.modes";write_job error write; return; }
+    trap 'trap - HUP INT TERM; abort_entry interrupted; exit 1' HUP INT TERM
+    stop_proxy || { abort_entry stop; return; }
+    # procd can acknowledge the stop slightly before the watchdog has exited.
+    clean_path || { sleep 2; clean_path; } || { abort_entry intercept; return; }
+    route4 && { [ "$had6" = 0 ] || route6; } || { abort_entry wan; return; }
+    await_dns || { abort_entry dns; return; }
+    apply_hints || :
+    save_state active || { abort_entry write; return; }
+    trap - HUP INT TERM
+    write_job on
+}
+leave() {
+    if pending; then write_job error pending; return; fi
+    load_state || { write_job error interrupted; return; }
+    if [ "$previous" = 1 ] && ! configured; then write_job error profile; return; fi
+    if restore; then write_job off
+    else
+        # Keep a functioning direct connection and the recovery marker if
+        # the native core cannot start. The next exit retries restoration.
+        stop_proxy || :
+        write_job error start
+    fi
+}
+launch() {
+    local body kind enabled job
+    . /usr/share/libubox/jshn.sh
+    body=$(cat)
+    json_load "$body" >/dev/null 2>&1 || return 1
+    json_get_type kind enabled
+    [ "$kind" = boolean ] || return 1
+    json_get_var enabled enabled
+    if ! flock -n 9; then report; return 0; fi
+    case "$enabled" in
+      1) if [ -f "$SAVE" ]; then report; return; fi; job=entering;;
+      0) if [ ! -f "$SAVE" ]; then write_job off; report; return; fi; job=leaving;;
+      *) return 1;;
+    esac
+    command -v setsid >/dev/null 2>&1 || return 1
+    write_job "$job" || return 1
+    # The child inherits the advisory lock but none of rpcd's standard streams.
+    setsid "$SELF" work "$job" </dev/null >/dev/null 2>&1 &
+    printf '{"state":"%s","owned":true}\n' "$job"
+}
+case "$1:$2" in
+  work:entering) enter; exit 0;;
+  work:leaving) leave; exit 0;;
+  check:) spec=$(ruleset) || exit 1; printf '%s\n' "$spec" | nft -c -f -; exit $?;;
+  call:game_status|call:set_game|rearm:) ;;
+  *) exit 1;;
+esac
+mkdir -p "$RUN" || exit 1
+exec 9>"$RUN/lock"
+case "$1:$2" in
+  call:game_status) report;;
+  call:set_game) launch || echo '{"state":"error","reason":"unsupported","owned":false}';;
+  rearm:) flock -n 9 && load_state && [ "$phase" = active ] && [ "$(get openclash.config.enable)" = 0 ] && ! online && apply_hints;;
+esac

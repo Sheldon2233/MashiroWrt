@@ -59,9 +59,20 @@ PlantVertex plantVertex(vec2 param, vec4 base, vec4 axis, vec4 wing, vec4 ink, v
     float sss=pow(max(0.0,-lambert)*0.65+0.35,1.25)*thinEdge*sunlight;
     float wax=pow(max(0.0,dot(n,normalize(vec3(-0.32,0.44,0.84)))),22.0)*sunlight;
     vec3 green=ink.xyz*lighting+ink.xyz*0.30*sss+vec3(0.115,0.175,0.042)*sss+vec3(0.065,0.085,0.072)*wax;
+    // The light sources stay in world space as the blades turn with the wind.
+    // Bake their contribution at vertices, once per plant redraw.
+    vec3 toLamp= vec3(-0.58,-0.34,0.29) - world;
+    vec3 toMoon= vec3(0.63,0.42,0.34) - world;
+    float lantern= 1.0/(1.0+8.5*dot(toLamp,toLamp));
+    float moon= 1.0/(1.0+3.3*dot(toMoon,toMoon));
+    float lit= 0.16+0.84*abs(dot(n,normalize(toLamp)));
+    float rim= 0.45+thinEdge*0.94+wax*0.50;
+    vec3 warm= vec3(0.56,0.34,0.094)*lantern*lit*rim;
+    vec3 cool= vec3(0.092,0.245,0.186)*moon*rim*(0.48+0.52*abs(dot(n,normalize(toMoon))));
+    vec3 nightColour= green*vec3(0.43,0.54,0.64)+warm+cool;
     PlantVertex r;
     r.clip=vec4((screen.x*2.0-1.0)*eye,(1.0-screen.y*2.0)*eye,optical*eye,eye);
-    r.color=green;r.info=vec4(t,side,kind,optical);return r;
+    r.color=mix(green,nightColour,motion.w);r.info=vec4(t,side,kind,optical);return r;
 }
 
 layout(location=0)in vec2 param;layout(location=1)in vec4 b;layout(location=2)in vec4 a;layout(location=3)in vec4 w;layout(location=4)in vec4 c;layout(location=5)in vec4 g;
@@ -82,8 +93,8 @@ vec4 leafPixel(vec3 colour, vec4 v) {
     vec3 hue=colour*(lamina+0.034*veinlets+0.075*fan+tipGlow)+vec3(0.082,0.095,0.032)*vein*(0.30+0.70*large);
     float atmosphere=smoothstep(0.32,0.98,v.w);
     vec3 day=mix(hue,vec3(0.56,0.70,0.64),atmosphere*0.54);
-    vec3 duskBase=hue*vec3(0.36,0.50,0.52)+vec3(0.012,0.032,0.042);
-    vec3 dusk=mix(duskBase,vec3(0.065,0.135,0.155),atmosphere*0.42);
+    vec3 duskBase=hue+vec3(0.037,0.018,0.057);
+    vec3 dusk=mix(duskBase,vec3(0.23,0.193,0.302),atmosphere*0.57);
     return vec4(mix(day,dusk,motion.w),v.w);
 }
 
@@ -120,16 +131,15 @@ vec4 sky(vec2 uv) {
     vec3 mistMid=mix(vec3(0.58,0.72,0.66),mistDeep,smoothstep(0.18,0.92,heightMix));
     vec3 mistLight=mix(mistMid,vec3(0.83,0.89,0.84),smoothstep(0.18,0.95,glow));
 
-    vec3 nightDeep=mix(vec3(0.045,0.105,0.125),vec3(0.018,0.046,0.062),heightMix);
-    vec3 nightMid=mix(vec3(0.095,0.195,0.225),nightDeep,smoothstep(0.15,0.88,heightMix));
-    vec3 nightGlow=mix(nightMid,vec3(0.18,0.31,0.33),smoothstep(0.22,0.95,glow));
+    vec3 nightDeep=mix(vec3(0.19,0.14,0.24),vec3(0.09,0.075,0.13),heightMix);
+    vec3 nightGlow=mix(nightDeep,vec3(0.36,0.27,0.36),smoothstep(0.22,0.95,glow));
 
     vec4 texDay=sharpAt(p);
     vec4 texNight=blurA(p);
     vec3 dayBase=mix(mistLight,texDay.rgb,texDay.a);
     vec3 nightBase=mix(nightGlow,texNight.rgb,texNight.a);
     vec3 day=clamp(dayBase+vec3(0.95,0.92,0.80)*shafts*0.12,vec3(0.0),vec3(0.96));
-    vec3 dusk=clamp(nightBase+vec3(0.26,0.42,0.44)*shafts*0.14,vec3(0.0),vec3(1.0));
+    vec3 dusk=clamp(nightBase+vec3(0.58,0.43,0.26)*shafts*0.045,vec3(0.0),vec3(1.0));
     return vec4(mix(day,dusk,motion.w),0.995);
 }
 
@@ -182,16 +192,15 @@ vec4 sky(vec2 uv) {
     vec3 mistMid=mix(vec3(0.58,0.72,0.66),mistDeep,smoothstep(0.18,0.92,heightMix));
     vec3 mistLight=mix(mistMid,vec3(0.83,0.89,0.84),smoothstep(0.18,0.95,glow));
 
-    vec3 nightDeep=mix(vec3(0.045,0.105,0.125),vec3(0.018,0.046,0.062),heightMix);
-    vec3 nightMid=mix(vec3(0.095,0.195,0.225),nightDeep,smoothstep(0.15,0.88,heightMix));
-    vec3 nightGlow=mix(nightMid,vec3(0.18,0.31,0.33),smoothstep(0.22,0.95,glow));
+    vec3 nightDeep=mix(vec3(0.19,0.14,0.24),vec3(0.09,0.075,0.13),heightMix);
+    vec3 nightGlow=mix(nightDeep,vec3(0.36,0.27,0.36),smoothstep(0.22,0.95,glow));
 
     vec4 texDay=sharpAt(p);
     vec4 texNight=blurA(p);
     vec3 dayBase=mix(mistLight,texDay.rgb,texDay.a);
     vec3 nightBase=mix(nightGlow,texNight.rgb,texNight.a);
     vec3 day=clamp(dayBase+vec3(0.95,0.92,0.80)*shafts*0.12,vec3(0.0),vec3(0.96));
-    vec3 dusk=clamp(nightBase+vec3(0.26,0.42,0.44)*shafts*0.14,vec3(0.0),vec3(1.0));
+    vec3 dusk=clamp(nightBase+vec3(0.58,0.43,0.26)*shafts*0.045,vec3(0.0),vec3(1.0));
     return vec4(mix(day,dusk,motion.w),0.995);
 }
 
@@ -249,16 +258,15 @@ vec4 sky(vec2 uv) {
     vec3 mistMid=mix(vec3(0.58,0.72,0.66),mistDeep,smoothstep(0.18,0.92,heightMix));
     vec3 mistLight=mix(mistMid,vec3(0.83,0.89,0.84),smoothstep(0.18,0.95,glow));
 
-    vec3 nightDeep=mix(vec3(0.045,0.105,0.125),vec3(0.018,0.046,0.062),heightMix);
-    vec3 nightMid=mix(vec3(0.095,0.195,0.225),nightDeep,smoothstep(0.15,0.88,heightMix));
-    vec3 nightGlow=mix(nightMid,vec3(0.18,0.31,0.33),smoothstep(0.22,0.95,glow));
+    vec3 nightDeep=mix(vec3(0.19,0.14,0.24),vec3(0.09,0.075,0.13),heightMix);
+    vec3 nightGlow=mix(nightDeep,vec3(0.36,0.27,0.36),smoothstep(0.22,0.95,glow));
 
     vec4 texDay=sharpAt(p);
     vec4 texNight=blurA(p);
     vec3 dayBase=mix(mistLight,texDay.rgb,texDay.a);
     vec3 nightBase=mix(nightGlow,texNight.rgb,texNight.a);
     vec3 day=clamp(dayBase+vec3(0.95,0.92,0.80)*shafts*0.12,vec3(0.0),vec3(0.96));
-    vec3 dusk=clamp(nightBase+vec3(0.26,0.42,0.44)*shafts*0.14,vec3(0.0),vec3(1.0));
+    vec3 dusk=clamp(nightBase+vec3(0.58,0.43,0.26)*shafts*0.045,vec3(0.0),vec3(1.0));
     return vec4(mix(day,dusk,motion.w),0.995);
 }
 
@@ -316,16 +324,15 @@ vec4 sky(vec2 uv) {
     vec3 mistMid=mix(vec3(0.58,0.72,0.66),mistDeep,smoothstep(0.18,0.92,heightMix));
     vec3 mistLight=mix(mistMid,vec3(0.83,0.89,0.84),smoothstep(0.18,0.95,glow));
 
-    vec3 nightDeep=mix(vec3(0.045,0.105,0.125),vec3(0.018,0.046,0.062),heightMix);
-    vec3 nightMid=mix(vec3(0.095,0.195,0.225),nightDeep,smoothstep(0.15,0.88,heightMix));
-    vec3 nightGlow=mix(nightMid,vec3(0.18,0.31,0.33),smoothstep(0.22,0.95,glow));
+    vec3 nightDeep=mix(vec3(0.19,0.14,0.24),vec3(0.09,0.075,0.13),heightMix);
+    vec3 nightGlow=mix(nightDeep,vec3(0.36,0.27,0.36),smoothstep(0.22,0.95,glow));
 
     vec4 texDay=sharpAt(p);
     vec4 texNight=blurA(p);
     vec3 dayBase=mix(mistLight,texDay.rgb,texDay.a);
     vec3 nightBase=mix(nightGlow,texNight.rgb,texNight.a);
     vec3 day=clamp(dayBase+vec3(0.95,0.92,0.80)*shafts*0.12,vec3(0.0),vec3(0.96));
-    vec3 dusk=clamp(nightBase+vec3(0.26,0.42,0.44)*shafts*0.14,vec3(0.0),vec3(1.0));
+    vec3 dusk=clamp(nightBase+vec3(0.58,0.43,0.26)*shafts*0.045,vec3(0.0),vec3(1.0));
     return vec4(mix(day,dusk,motion.w),0.995);
 }
 
@@ -347,7 +354,14 @@ vec4 forest(vec2 uv) {
     return back;
 }
 
-void main(){pixel=vec4(forest(uv).rgb,1.);}
+uniform bool openSky;
+vec4 canopyPixel(vec4 c) {
+ if(!openSky || motion.w<0.5){return vec4(c.rgb,1.0);}
+ float coverage=1.0-smoothstep(0.981,0.995,c.a);
+ return vec4(c.rgb*coverage,coverage);
+}
+
+void main(){pixel=canopyPixel(forest(uv));}
 //@@ blur
 #version 300 es
 precision highp float;
@@ -380,7 +394,14 @@ vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2
 vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
 vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
 vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
-void main(){pixel=vec4(sharpAt(uv).rgb,1.);}
+uniform bool openSky;
+vec4 canopyPixel(vec4 c) {
+ if(!openSky || motion.w<0.5){return vec4(c.rgb,1.0);}
+ float coverage=1.0-smoothstep(0.981,0.995,c.a);
+ return vec4(c.rgb*coverage,coverage);
+}
+
+void main(){pixel=canopyPixel(sharpAt(uv));}
 //@@ panel-vs
 #version 300 es
 precision highp float;

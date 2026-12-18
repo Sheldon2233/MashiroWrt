@@ -27,10 +27,12 @@ def gl(text):
 
 compiled=(src/'garden-gpu.template').read_text('utf8').replace('@@SHARED@@',
     re.sub(r'\b(motion|view|breeze)\.',r'state.\1.',glass+plants+sky+blur+layers))
-(out/'garden.wgsl').write_text(compiled,'utf8')
-sections={'GLASS':glass,'ART':glass[:glass.index('fn bare(')],'COVERAGE':glass[glass.index('fn cardCoverage'):],
+(out/'garden.wgsl').write_text(compiled,'utf8',newline='\n')
+canopy=compiled[compiled.index('fn canopyPixel('):compiled.index('@fragment fn animateRear')].replace('state.motion','motion')
+sections={'CANOPY':'uniform bool openSky;\n'+canopy,
+          'GLASS':glass,'ART':glass[:glass.index('fn bare(')],'COVERAGE':glass[glass.index('fn cardCoverage'):],
           'VERTEX':plants[:plants.index('fn leafPixel')],'PIXEL':plants[plants.index('fn leafPixel'):],
           'SKY':sky,'BLUR':blur,'LAYERS':layers}
 compiled=(src/'garden-gl.template').read_text('utf8')
 for name,code in sections.items():compiled=compiled.replace('@@'+name+'@@',gl(code))
-(out/'garden.glsl').write_text(compiled,'utf8')
+(out/'garden.glsl').write_text(compiled,'utf8',newline='\n')

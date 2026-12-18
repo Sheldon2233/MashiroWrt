@@ -32,7 +32,7 @@ def script_data(value):
 def build():
     html = SHELL.replace('<meta charset="UTF-8">', '''<meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src data: blob:; worker-src blob:; frame-src 'self' blob:; script-src 'unsafe-inline' 'unsafe-eval' blob:; form-action 'none'; base-uri 'none'">
-<title>MashiroWrt 1.1 · 离线预览</title><link rel="icon" href="data:,">''')
+<title>MashiroWrt 1.2 · 离线预览</title><link rel="icon" href="data:,">''')
     for tag, name in [('mashiro-assets', 'glass.css'), ('mashiro-canopy', 'canopy.css')]:
         html = html.replace(f'<link id="{tag}" rel="stylesheet" href="/mashiro/{name}">',
                             f'<style id="{tag}">{stylesheet(name)}</style>')
@@ -88,6 +88,6 @@ async function garden(){
 
 
 if __name__ == '__main__':
-    out = ROOT.parent / 'MashiroWrt-1.1-preview.html'
+    out = ROOT.parent / 'MashiroWrt-1.2-preview.html'
     out.write_text(build(), encoding='utf8')
     print(out.name, out.stat().st_size)

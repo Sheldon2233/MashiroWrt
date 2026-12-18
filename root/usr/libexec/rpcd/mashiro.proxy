@@ -225,6 +225,77 @@ local function selectorList(values)
     table.sort(result,function(a,b)return a.name<b.name end)
     return result
 end
+-- Native OpenClash consults its active overwrite before the base section.
+local function option(key,default)
+    return uci:get("openclash","@overwrite[0]",key) or uci:get("openclash","config",key) or default
+end
+local function transport()
+    local run=option("en_mode","")
+    local v6=option("ipv6_mode","0")
+    local udp4=run:match("%-tun$") or run:match("%-mix$") or option("enable_udp_proxy","1")=="1"
+    local udp6=option("ipv6_enable","0")=="1" and
+        (v6=="2" or v6=="3" or option("enable_v6_udp_proxy","0")=="1")
+    return run,not not udp4,udp6
+end
+
+-- Private worker commands, never registered in the rpcd method list. Save
+-- only native enum values. No endpoints, subscription data or credentials.
+local modeFile="/etc/mashiro-glass/game.modes"
+local keys={"proxy_mode","operation_mode","en_mode","enable_udp_proxy","enable_v6_udp_proxy",
+    "ipv6_enable","ipv6_mode","ipv6_dns","enable_redirect_dns","router_self_proxy","disable_udp_quic"}
+local function checkpoint(cmd)
+    local function options()
+        local out={}
+        for _,k in ipairs(keys) do
+            local raw=uci:get("openclash","config",k)
+            if raw and (type(raw)~="string" or #raw>32 or not raw:match("^[%w_%-]+$")) then return nil end
+            out[k]=raw or false
+        end
+        return out
+    end
+    local current=options()
+    if not current then return false end
+    if cmd=="game-save" then
+        local active=running()
+        local policy=active and mode() or nil
+        if active and not policy then return false end
+        local run,v4,v6=transport()
+        local raw=json.stringify({values=current,active=active,policy=policy,run=run,udp4=v4,udp6=v6})
+        return raw and fs.writefile(modeFile..".next",raw) and fs.rename(modeFile..".next",modeFile)
+    end
+    local saved=json.parse(fs.readfile(modeFile) or "")
+    if type(saved)~="table" or type(saved.values)~="table" then return false end
+    local dirty=false
+    for _,key in ipairs(keys) do
+        local want=saved.values[key]
+        if want~=current[key] then
+            if cmd~="game-restore" then return false end
+            if want==false then
+                if not uci:delete("openclash","config",key) then return false end
+            elseif type(want)=="string" and want:match("^[%w_%-]+$") and #want<=32 then
+                if not uci:set("openclash","config",key,want) then return false end
+            else return false end
+            dirty=true
+        end
+    end
+    if cmd=="game-restore" then return not dirty or uci:commit("openclash") end
+    if not saved.active then return not running() end
+    local run,v4,v6=transport()
+    if saved.run~=run or saved.udp4~=v4 or saved.udp6~=v6 then return false end
+    local live=mode()
+    if not live then return false end
+    if live~=saved.policy then
+        -- A dashboard can have changed only the live Mihomo mode. Restore
+        -- that runtime choice without replacing the persistent profile.
+        if saved.policy~="global" and saved.policy~="rule" and saved.policy~="direct" then return false end
+        api("PATCH","/configs",{mode=saved.policy})
+        live=mode()
+    end
+    return live==saved.policy
+end
+if arg[1]=="game-save" or arg[1]=="game-restore" or arg[1]=="game-verify" then
+    os.exit(checkpoint(arg[1]) and 0 or 1)
+end
 local function state()
     local subs,active={},(uci:get("openclash","config","config_path") or ""):match("([^/]+)$")
     uci:foreach("openclash","config_subscribe",function(s)
@@ -245,7 +316,8 @@ local function state()
         end
     end)
     local online=running()
-    local policy=(online and mode()) or uci:get("openclash","config","proxy_mode") or "rule"
+    local run,udp4,udp6=transport()
+    local policy=(online and mode()) or option("proxy_mode","rule")
     local leaf,scope,main,route,groups
     if online then leaf,scope,main,route,groups=effective(policy) end
     for _,item in ipairs(subs) do
@@ -257,7 +329,7 @@ local function state()
     local guarded=fs.access("/usr/libexec/mashiro-subguard") and fs.access("/etc/mashiro-subguard/installed")
     return {online=online,guarded=not not guarded,profile=active,policy=policy,leaf=leaf,scope=scope,main=main,route=route,
         selectors=groups and next(groups) and selectorList(groups) or nil,
-        run_mode=uci:get("openclash","config","en_mode") or "",subs=subs}
+        run_mode=run,udp4=online and udp4,udp6=online and udp6,subs=subs}
 end
 local function quota_note(file)
     if not valid(file) or file:find("[/\\?#]") or file=="." or file==".." then return {ok=false} end

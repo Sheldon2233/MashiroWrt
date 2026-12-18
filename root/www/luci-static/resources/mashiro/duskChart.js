@@ -43,23 +43,23 @@ function seriesColors(mode){
 }
 const palettes=new WeakMap(),systemDark=matchMedia('(prefers-color-scheme: dark)');
 function canvasTheme(){return document.documentElement.getAttribute('data-argon-mode')+'/'+systemDark.matches;}
-function render(canvas, history, mode, seconds, bounds) {
-    const w=canvas.clientWidth,h=canvas.clientHeight;
+function render(canvas, history, mode, seconds, bounds, size) {
+    const w=size?.width??canvas.clientWidth,h=size?.height??canvas.clientHeight;
     if (w<72 || h<45) return null;
     const dpr=Math.min(window.devicePixelRatio || 1,2);
+    const theme=canvasTheme()+'/'+w;
+    let palette=palettes.get(canvas);
+    if(!palette||palette.theme!==theme){
+        const style=getComputedStyle(document.documentElement),values={};
+        for(const k of [...seriesColors(mode),'--mg-dim','--mg-chartline','--mg-font-ui','--mg-axis-weight','--mg-axis-size']){
+            values[k]=style.getPropertyValue(k).trim();}
+        palette={theme,values};palettes.set(canvas,palette);
+    }
     if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
         canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
     }
     const ctx=canvas.getContext('2d');
     ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-    const theme=canvasTheme()+'/'+w;
-    let palette=palettes.get(canvas);
-    if(!palette||palette.theme!==theme){
-        const style=getComputedStyle(canvas),values={};
-        for(const k of [...seriesColors(mode),'--mg-dim','--mg-chartline','--mg-font-ui','--mg-axis-weight','--mg-axis-size']){
-            values[k]=style.getPropertyValue(k).trim();}
-        palette={theme,values};palettes.set(canvas,palette);
-    }
     const color=k=>palette.values[k];
     const colors=seriesColors(mode).map(color);
     const spec=modes[mode];
@@ -213,22 +213,42 @@ function mount(host,mode,label){
     const events={pointermove:move,pointerdown:down,pointerup:up,pointercancel:cancel,pointerleave:leave,focus,blur:clear,keydown:key};
     for(const [name,fn] of Object.entries(events))host.addEventListener(name,fn);
     document.addEventListener('pointerdown',outside,true);
-    let deferred=0,needsSize=false,lastTheme='';
+    let deferred=0,needsSize=false,lastTheme='',size=null,drawFrame=0;
+    function requestDraw(){
+        if(disposed||drawFrame||!input||!visible||document.hidden)return;
+        drawFrame=requestAnimationFrame(()=>{
+            drawFrame=0;
+            redraw();
+        });
+    }
     function redraw(immediate=false){
         if(!input||disposed||!visible||document.hidden)return;
         const wait=kit.quietDelay();
         if(!immediate&&wait>0){if(!deferred)deferred=setTimeout(()=>{deferred=0;redraw();},Math.ceil(wait)+5);return;}
         clearTimeout(deferred);deferred=0;needsSize=false;lastTheme=canvasTheme();
-        geometry=render(canvas,input.history,mode,input.seconds,input.bounds);shown=null;
+        geometry=render(canvas,input.history,mode,input.seconds,input.bounds,size);shown=null;
         if(selection)present();
     }
     const observer=typeof ResizeObserver==='function'?new ResizeObserver(([e])=>{
-        if(input&&(Math.round(e.contentRect.width)!==geometry?.w||Math.round(e.contentRect.height)!==geometry?.h)){needsSize=true;redraw();}
+        size={width:Math.round(e.contentRect.width),height:Math.round(e.contentRect.height)};
+        if(input&&(size.width!==geometry?.w||size.height!==geometry?.h)){needsSize=true;requestDraw();}
     }):null;
     observer?.observe(host);
-    document.fonts?.ready.then(()=>{if(!disposed)redraw();});
-    return {canvas,clear,setVisible(on){visible=on;if(!on)clear();else if(needsSize||lastTheme!==canvasTheme())redraw();},update(history,seconds=60,bounds=null){input={history,seconds,bounds};redraw();},
+    document.fonts?.addEventListener('loadingdone',requestDraw);
+    return {canvas,clear,
+        setVisible(on){
+            visible=on;
+            if(!on)clear();
+            else if(needsSize||lastTheme!==canvasTheme())requestDraw();
+        },
+        update(history,seconds=60,bounds=null){
+            input={history,seconds,bounds};
+            needsSize=true;
+            requestDraw();
+        },
         dispose(){
+            cancelAnimationFrame(drawFrame);
+            document.fonts?.removeEventListener('loadingdone',requestDraw);
             disposed=true;clearTimeout(deferred);clear();input=geometry=null;observer?.disconnect();
             for(const [name,fn] of Object.entries(events))host.removeEventListener(name,fn);
             document.removeEventListener('pointerdown',outside,true);canvas.remove();overlay.remove();tip.remove();

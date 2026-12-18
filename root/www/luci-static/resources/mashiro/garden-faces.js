@@ -6,6 +6,7 @@ const native='.cbi-map>.cbi-section,.oc .main-card,.oc .sub-card,.oc .announceme
 const round=n=>Math.round(n*4)/4;
 export function surfaces(wake){
     const records=new Map(),docs=new Map(),mapped=new Set();
+    const drawerMode=matchMedia('(max-width: 768px)');
     const frame={width:0,height:0,count:0,revision:0,vertices:new Float32Array(16*16)};
     let dirty=true,dead=false,serial=0,epoch=0,key='',chosen=new Set();
     function invalidate(structure=false){dirty=true;if(structure)epoch++;if(!dead)wake();}
@@ -23,7 +24,11 @@ export function surfaces(wake){
     function register(doc,iframe=null){
         if(!doc.body||docs.has(doc)||dead)return;
         const selector=iframe?native:home,env={doc,iframe,pane:doc.querySelector('.main-right'),row:iframe?null:doc.querySelector('.mg-overview>.mg-metrics'),lastY:0,direction:0};
-        env.ro=new ResizeObserver(()=>invalidate(true));
+        env.ro=new ResizeObserver(entries=>{
+            // During a fold the four poses are already supplied by metricMorph.
+            const geometryChanged=entries.some(e=>!records.get(e.target)?.pinned);
+            invalidate(geometryChanged || !env.row?.hasAttribute('data-fold'));
+        });
         if(env.pane)env.ro.observe(env.pane);
         const flow=doc.querySelector('.mg-below-cards')||doc.querySelector('#maincontent');if(flow)env.ro.observe(flow);
         env.settled=()=>invalidate(true);doc.addEventListener('scrollend',env.settled,{capture:true,passive:true});
@@ -39,14 +44,26 @@ export function surfaces(wake){
         scan(doc.body);
         env.mo=new MutationObserver(changes=>{let removed=false,changed=false;
             for(const a of changes){
-                if(a.type==='attributes'){scan(a.target);changed=true;continue;}
+                if(a.target.nodeType===1 && a.target.closest('.mg-air'))continue;
+                if(a.type==='attributes'){
+                    if(a.attributeName==='hidden' && ((a.oldValue!==null)===a.target.hidden))continue;
+                    // ResizeObserver tracks content resizing. A table cell or a label
+                    // changing visibility never adds a new glass panel.
+                    if(a.attributeName==='hidden' && !a.target.matches(selector) &&
+                       a.target.closest('.mg-metric,.mg-node-list,.mg-log-view,.mg-endpoints'))continue;
+                    changed=true;
+                    continue;
+                }
+                if(a.target.nodeType===1 && a.target.closest('.mg-node-list,.mg-log-view,.mg-endpoints,svg'))continue;
+                if(a.addedNodes.length===1 && a.addedNodes[0].nodeType===3 &&
+                   (!a.removedNodes.length || (a.removedNodes.length===1 && a.removedNodes[0].nodeType===3)))continue;
                 for(const n of a.addedNodes)scan(n);
                 if(!removed)removed=Array.from(a.removedNodes).some(n=>n.nodeType===1&&n.tagName!=='CANVAS'&&(n.childElementCount||records.has(n)));
             }
             if(removed)for(const s of records.values())if(!s.el.isConnected)remove(s);
             if(changed||removed)invalidate(true);
         });
-        env.mo.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden']});docs.set(doc,env);
+        env.mo.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:['open','hidden']});docs.set(doc,env);
         if(iframe)doc.defaultView?.addEventListener('pagehide',()=>forget(env),{once:true});invalidate(true);
     }
     function forget(env){if(!docs.delete(env.doc))return;env.mo.disconnect();env.ro.disconnect();env.doc.removeEventListener('scrollend',env.settled,true);for(const s of records.values())if(s.env===env)remove(s);invalidate(true);}
@@ -59,6 +76,13 @@ export function surfaces(wake){
         for(const s of records.values()){
             const el=s.el,e=s.env,f=e.iframe;if(!el.isConnected)continue;
             if(f&&!f.isConnected){forget(e);continue;}
+            // The opaque phone drawer moves with a CSS transform. An intermediate
+            // x captured at scrollend would otherwise persist until the next resize.
+            if(s.sidebar&&drawerMode.matches){
+                s.version=-1;
+                if(s.cut)changes.push([s,0,0,0,0,0]);
+                continue;
+            }
             let c=contexts.get(e);
             if(!c){
                 const fr=f?.getBoundingClientRect(),fx=fr?fr.x+f.clientLeft:0,fy=fr?fr.y+f.clientTop:0,pane=e.pane;

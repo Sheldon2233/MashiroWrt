@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [安装与卸载](install.md) · [演示数据](../tools/demo.js)
 
-所有预览使用同一份虚构网络数据。下方展示 MashiroWrt 自带的页面，原生 LuCI 和插件管理页由各设备已安装的组件提供。
+所有预览使用同一份虚构网络数据。下方展示 MashiroWrt 自带的页面，原生 LuCI 和插件管理页由各设备已安装的组件提供。下载[离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)即可在本地体验昼夜切换、滚动和快捷菜单。
 
 ## 状态仪表盘
 
@@ -33,6 +33,12 @@
 ![日间虚拟订阅](openclash-day.png)
 
 ![夜间虚拟订阅](openclash-night.png)
+
+### 游戏模式
+
+长按或右键点击顶部 OpenClash 卡片即可打开这个菜单。下图使用模拟状态，展示「规则 + TUN」进入游戏直连，再恢复为原先选择的过程。
+
+![游戏模式开关及状态同步](game-mode.gif)
 
 ## 常用配置
 

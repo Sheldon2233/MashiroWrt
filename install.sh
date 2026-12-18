@@ -23,6 +23,10 @@ new=0
 assets_only=0
 [ "${1:-}" != "--assets-only" ] || assets_only=1
 if [ "$assets_only" = 1 ] && [ ! -f "$base/original/head.ut" ]; then echo "A full first installation is required." >&2; exit 1; fi
+if [ -s "$base/game.state" ]; then
+    echo 'Exit game mode before upgrading its restore controls.' >&2
+    exit 1
+fi
 tmp=$(mktemp -d /tmp/mashiro-glass.XXXXXX)
 trap 'rm -f "$tmp"/hook "$tmp"/a "$tmp"/b "$tmp"/head "$tmp"/nav "$tmp"/baseline; rmdir "$tmp" 2>/dev/null || true' EXIT
 [ "$(uci -q get luci.main.mediaurlbase)" = /luci-static/argon ] || { echo 'The active theme must be Argon.' >&2; exit 1; }
@@ -151,6 +155,7 @@ if [ "$recorder_changed" = 1 ] || ! /etc/init.d/mashiro-recorder running >/dev/n
     /etc/init.d/mashiro-recorder restart
 fi
 ubus -t 6 call mashiro.ports list >/dev/null
-ubus -v list mashiro.proxy | grep -q '"choose"' 
+ubus -v list mashiro.proxy | grep -q '"choose"'
+ubus -v list mashiro.game | grep -q '"set_game"'
 echo 'LuCI dashboard and snapshot service installed.'
 

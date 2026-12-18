@@ -34,8 +34,11 @@ function watch(kind,changed,onError){
             reading=false;if(again){again=false;schedule(0);}
         }
     }
-    function connect(reset=false){
-        enabled=true;if(reset){version++;cursor=0;}refresh();
+    function connect(reset=false,delay=0){
+        enabled=true;
+        if(reset){version++;cursor=0;}
+        if(delay>0 && state.status!=='running')schedule(delay);
+        else refresh();
     }
     function suspend(){
         enabled=false;again=false;clearTimeout(timer);

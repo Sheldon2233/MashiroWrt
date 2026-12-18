@@ -10,6 +10,9 @@
 'require mashiro.measurements as measurements';
 
 const method=(m,p=[])=>rpc.declare({object:'mashiro.proxy',method:m,params:p,reject:true});
+const gameStatus=rpc.declare({object:'mashiro.game',method:'game_status',reject:true});
+const gameSwitch=rpc.declare({object:'mashiro.game',method:'set_game',params:['enabled'],reject:true});
+const pendingEdits=rpc.declare({object:'uci',method:'changes',expect:{changes:{}},reject:true});
 const note=method('quota_note',['file']),priorTests=method('last_delays',['group']);
 const refreshProvider=method('refresh_provider',['file']);
 const state=method('state'), groups=method('groups'), choices=method('choices',['group','offset','query']), choose=method('choose',['group','name','before','activate']);
@@ -19,15 +22,21 @@ async function native(action,params,timeout=15000){
     if(r.status<200 || r.status>=300)throw Error('OpenClash 请求失败（HTTP '+r.status+'）');
     const text=r.text().trim();return text?JSON.parse(text):{};
 }
-function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary}){
+function panel({el,button,chip,card,link,allowed,probeAllowed,gameSupported,gameGranted,refreshSnapshot,notify,onSummary}){
+    // A UI-only upgrade may still be paired with the 1.1 RPC service.
+    if(!gameSupported)gameGranted=false;
     const deskQuota=hardware.planBar(el),summary={},quotaByFile=new Map(),quotaRequests=new Map();
+    let game=null,watchGame=0,changingGame=false,gameSerial=0,gameRetries=0;
+    const gameButtons=[];
+    const gameBusy=()=>changingGame||game?.state==='entering'||game?.state==='leaving';
+    const gameHeld=()=>gameBusy()||!!game?.owned;
     function publish(data){
         if('online' in data){summary.leaf=data.leaf||null;summary.scope=data.scope||null;}
         for(const k of ['leaf','scope','policy','run_mode','online'])if(k in data)summary[k]=data[k];
         const accounts=Array.isArray(cfg?.subs)?cfg.subs:[];
         const active=accounts.find(s=>s.active);
         deskQuota.update(quotaByFile.get(currentSub)||{});
-        onSummary?.({...summary,...quotaByFile.get(active?.file),airport:active?.name});
+        onSummary?.({...summary,...quotaByFile.get(active?.file),airport:active?.name,game});
         for(const o of subs.options){
             if(!o.value)continue;
             const term=hardware.subscriptionTerm(quotaByFile.get(o.value)?.daysLeft);
@@ -35,7 +44,10 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
             if(o.textContent!==label){o.textContent=label;o.title=label;}
         }
     }
-    const badge=chip('读取中','neutral'),box=card('OpenClash 控制台',[badge,link('完整管理 ↗','clash','mg-action mg-full-plugin')],{icon:'globe',tone:'violet'});
+    const restartHint='切换接管方式会重启内核';
+    const modeNotice=el('span','mg-mode-feedback',restartHint);
+    modeNotice.setAttribute('role','status');
+    const badge=chip('读取中','neutral'),box=card('OpenClash 控制台',[badge,makeGameButton(),link('完整管理 ↗','clash','mg-action mg-full-plugin')],{icon:'globe',tone:'violet',subtitle:modeNotice});
     box.classList.add('mg-proxy-desk','mg-oc-studio');
     const msg=el('p','mg-oc-status');msg.setAttribute('role','status');
     const group=el('select'),subs=el('select');
@@ -44,9 +56,119 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
     table.setAttribute('aria-label','策略组节点');list.append(table);
     const selection=el('span','mg-selection-note'),groupInfo=el('span','mg-caption mg-node-count'),compactCount=el('span','mg-caption mg-filter-count');
     const rowButtons=new Map(),strips=[];
+    let applyingMode=null, noticeTimer=0, syncTimer=0;
     let cfg=null,last=0,loading=false,busy=false,dead=false,online=false,nodeEpoch=0,quotaEpoch=0,quotaTime=0,groupStamp=0;
     let now='',pendingName='',currentSub='',fetching=false,stateGeneration=0,logStamp=0,logBusy=false,paused=false,inView=false,logSig='';
     let detailsNear=false,quotaNear=false,resetReads=true,needGroups=true;
+    const gameInfo=el('div','mg-game-info');
+    gameInfo.setAttribute('role','status');
+    gameInfo.hidden=true;
+    const gameErrors={
+        pending:'请先应用或撤销待保存的配置',profile:'本地代理配置不完整，请先在 OpenClash 中检查配置文件',
+        conflict:'OpenClash 状态刚刚变动，请稍后重试',unsupported:'当前路由环境不支持安全切换',
+        busy:'已有切换任务，请稍后重试',wan:'未检测到 WAN 默认路由',dns:'直连 DNS 检查未通过',
+        intercept:'仍检测到代理接管',stop:'OpenClash 未完全停止',start:'OpenClash 尚未恢复，请重试退出',
+        interrupted:'上次切换未完成，请重试',write:'无法保存恢复信息',recover:'恢复未完成，请重试退出',
+        changed:'原生设置已变动，请核对再退出',unknown:'暂时无法核实路由状态，请刷新'
+    };
+    function makeGameButton(){
+        if(!gameSupported)return null;
+        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+        svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+        path.setAttribute('d','M8 5.5h8c3.1 0 4.2 2.2 4.9 5.7l.9 5.1c.5 3.1-2.2 4.1-4.1 2l-2.2-2.6h-7l-2.2 2.6c-1.9 2.1-4.6 1.1-4.1-2l.9-5.1C3.8 7.7 4.9 5.5 8 5.5ZM6 10.7h4m-2-2v4m7-1h.15m2.1-2.2h.15');
+        svg.append(path);
+        const b=button(null,'mg-switch mg-game-switch',toggleGame);
+        b.disabled=true;b.setAttribute('role','switch');b.setAttribute('aria-checked','false');
+        b.setAttribute('aria-label','游戏模式');gameButtons.push(b);
+        return el('div','mg-game-control',[svg,el('span','','游戏模式'),b]);
+    }
+    function paintGame(){
+        const waiting=gameBusy(),on=game?.state==='on',held=gameHeld(),problem=game?.state==='error';
+        const label=game?.state==='leaving'?'正在恢复代理':waiting?'正在切至直连':problem?'切换需检查':on?'游戏直连':'';
+        const info=on?[game.v6?'IPv4 + IPv6':'IPv4','TCP / UDP 直连',game.hnat?'硬件加速':'原生转发',game.priority?'小包优先':''].filter(Boolean):[];
+        for(const b of gameButtons){
+            b.disabled=!gameGranted||!game||waiting||busy||launching||testing||v6Running||queryingQuota;
+            b.setAttribute('aria-checked',String(on));b.setAttribute('aria-busy',String(waiting));
+            b.setAttribute('aria-label',problem&&held?'游戏模式 · 重试恢复':'游戏模式');
+            b.title=!gameGranted?'需要游戏模式管理权限':waiting?label:held?'退出游戏模式，恢复原有网络设置':'全机直连，暂停 OpenClash 和 DNS 接管。已有代理连接会中断';
+        }
+        box.classList.toggle('mg-in-game',on||waiting);
+        box.classList.toggle('mg-game-lock',held);
+        const manage=box.querySelector('.mg-full-plugin');
+        if(manage){
+            manage.inert=held;
+            manage.setAttribute('aria-disabled',String(held));
+        }
+        const note=problem?(gameErrors[game.reason]||gameErrors.unknown)+(game.rolledBack?'，已自动回退':held?'，点游戏模式恢复':''):
+            waiting?(game.state==='leaving'?'正在恢复原有 DNS 和 OpenClash 配置…':'正在停止 OpenClash，检查直连和 DNS…'):on?info.join(' · '):'';
+        if(gameInfo.dataset.note!==note){
+            if(on)gameInfo.replaceChildren(...info.map(text=>el('span','',text)));
+            else gameInfo.textContent=note;
+            gameInfo.dataset.note=note;
+        }
+        gameInfo.hidden=!note;gameInfo.dataset.state=game?.state||'';
+        if(!noticeTimer||held||problem)for(const n of [modeNotice,popupNotice]){
+            const udp=cfg?.udp4||cfg?.udp6?'UDP 接管':'UDP 关闭';
+            const text=on?'UDP 直连 · 接管关闭':label||(online?(gameSupported?'核心在线 · '+udp:'核心在线'):'核心停止');
+            if(n.textContent!==text)n.textContent=text;
+            n.dataset.tone=problem?'error':on?'success':waiting?'busy':'';
+        }
+    }
+    function observeGame(value){
+        if(!value||!['off','on','entering','leaving','error'].includes(value.state))throw Error('未收到游戏模式状态');
+        game=value;gameRetries=0;
+        clearTimeout(watchGame);
+        if(!dead&&gameBusy()){
+            publish({});
+            watchGame=setTimeout(pollGame,820);
+        }
+    }
+    async function pollGame(){
+        if(dead||changingGame)return;
+        const serial=gameSerial;
+        try{
+            const next=await gameStatus();if(dead||serial!==gameSerial)return;
+            if(next.state==='entering'||next.state==='leaving'){
+                observeGame(next);paint();return;
+            }
+            // Keep both control bars locked until the *new* running mode has
+            // come back. A successful HTTP reply is not a completed switch.
+            const actual=await state();if(dead||serial!==gameSerial)return;
+            if(!actual||actual.error||(next.state==='on'&&actual.online))throw Error('状态同步中');
+            observeGame(next);
+            last=0;needGroups=true;
+            assimilate(actual);paint();
+            await update(true,actual);if(!dead)refreshSnapshot?.();
+        }catch(_){
+            if(!dead&&serial===gameSerial){
+                gameInfo.textContent='正在重新连接管理页…';
+                delete gameInfo.dataset.note;
+                watchGame=setTimeout(pollGame,Math.min(30000,2000*2**Math.min(++gameRetries,4)));
+            }
+        }
+    }
+    async function toggleGame(){
+        if(!gameGranted||dead||gameBusy()||busy||!game||testing||launching||v6Running||queryingQuota)return;
+        const enter=!game.owned;
+        const old=game;
+        changingGame=true;gameSerial++;stateGeneration++;clearTimeout(syncTimer);clearTimeout(noticeTimer);noticeTimer=0;
+        game={...old,state:enter?'entering':'leaving'};paint();publish({});
+        try{
+            const edits=await pendingEdits();
+            if(['openclash','dhcp','network','firewall'].some(name=>edits?.[name]?.length)){
+                game={...old,state:'error',reason:'pending'};return;
+            }
+            if(dead)return;
+            const result=await gameSwitch(enter);
+            if(dead)return;
+            changingGame=false;
+            if(result?.state==='entering'||result?.state==='leaving')observeGame(result);
+            else await pollGame();
+        }catch(_){
+            // A lost HTTP reply must never retry a write. Read the router's job instead.
+            if(!dead)watchGame=setTimeout(pollGame,1200);
+        }finally{changingGame=false;if(!dead){paint();if(!gameBusy())publish({});}}
+    }
     const paintedRows=new WeakMap();
     let rememberedGroup='';
     try{rememberedGroup=localStorage.getItem(groupPreference)||'';}catch(e){}
@@ -60,10 +182,25 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         return !!name&&(name!==now||(cfg?.policy!=='direct'&&!groupOnRoute()));
     }
     function paint(){
+        paintGame();
         const changed=canApply(pendingName);
-        for(const b of strips){const active=b.dataset.value===(b.dataset.kind==='policy'?(cfg?.policy||'').toLowerCase():tunValue(cfg));
-            b.setAttribute('aria-pressed',String(active));b.disabled=busy||!allowed||!cfg;}
-        const disableGroups=busy||launching||!online||!group.options.length;
+        const direct=game?.state==='on'||game?.state==='leaving';
+        for(const b of strips){
+            const policy=b.dataset.kind==='policy';
+            if(!policy&&b.dataset.value===''){
+                const label=direct?'关闭':'常规';
+                if(b.textContent!==label)b.textContent=label;
+            }
+            const active=direct?b.dataset.value===(policy?'direct':''):
+                !gameHeld()&&!!cfg&&b.dataset.value===(policy?(cfg.policy||'').toLowerCase():tunValue(cfg));
+            if(b.getAttribute('aria-pressed')!==String(active))b.setAttribute('aria-pressed',String(active));
+            const disabled=gameHeld()||busy||!allowed||!cfg||(gameGranted&&!game);
+            if(b.disabled!==disabled)b.disabled=disabled;
+            const pending=applyingMode && applyingMode.dataset.kind===b.dataset.kind &&
+                applyingMode.dataset.value===b.dataset.value;
+            b.toggleAttribute('data-applying',!!pending);
+        }
+        const disableGroups=gameHeld()||busy||launching||!online||!group.options.length;
         if(group.disabled!==disableGroups)group.disabled=disableGroups;
         applyNode.disabled=busy||fetching||!online||!allowed||!changed;reload.disabled=busy||!online;
         const job=nodeMonitor.state,otherTest=testing&&job.group!==group.value;
@@ -76,6 +213,7 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         refreshSub.disabled=busy||queryingQuota||!allowed||!currentSub||!cfg?.guarded;
         reQuota.disabled=busy||queryingQuota||!currentSub||!allowed||!cfg?.guarded;
         const disableSubs=busy||!cfg?.subs?.length;
+        if(gameHeld()){refreshSub.disabled=true;reQuota.disabled=true;bench.disabled=true;applyNode.disabled=true;}
         if(subs.disabled!==disableSubs)subs.disabled=disableSubs;
         const ownExit=now&&(exitFor.get(now)||now);
         const inUse=ownExit&&ownExit===cfg?.leaf&&groupOnRoute();
@@ -97,7 +235,7 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         outlet.textContent=ownExit&&ownExit!==now?'组内出口 · '+ownExit:'';outlet.hidden=!outlet.textContent;
     }
     async function operation(fn){
-        if(busy||!allowed||dead)return;
+        if(gameHeld()||busy||!allowed||dead)return;
         busy=true;stateGeneration++;paint();msg.textContent='正在处理…';
         try{await fn();}catch(e){if(!dead)msg.textContent=e.message||'操作失败';last=0;}
         finally{busy=false;if(!dead)paint();}
@@ -116,32 +254,79 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         publish(s);kit.setChip(badge,online?'核心在线':'核心停止',online?'pos':'neutral',true);
         if(previousAccount&&activeAccount&&previousAccount.file!==activeAccount.file)readQuota(activeAccount);
     }
+    function modeFeedback(text,tone){
+        clearTimeout(noticeTimer);
+        for(const label of [modeNotice,popupNotice]){
+            label.textContent=text;
+            label.dataset.tone=tone;
+        }
+        if(tone!=='busy')noticeTimer=setTimeout(()=>{noticeTimer=0;paintGame();},tone==='error'?5000:2250);
+    }
+    function syncAfterMode() {
+        // The status reply already contains the selectors. Let the controls
+        // unlock before any optional node list work, preserving the scroll position.
+        clearTimeout(syncTimer);
+        needGroups=true;
+        syncTimer=setTimeout(()=>{
+            if(dead||busy||!online||!detailsNear||document.hidden||!needGroups||fetching)return;
+            needGroups=false;
+            groupStamp=Date.now();
+            loadGroups(false,cfg?.selectors);
+        },200);
+    }
     function strip(kind,caption,values){
-        const bar=el('div','mw-seg mg-mode-tabs');bar.setAttribute('role','group');bar.setAttribute('aria-label',caption);
+        const bar=el('div','mg-mode-tabs mg-mode-choices');
+        bar.setAttribute('role','group');
+        bar.setAttribute('aria-label',caption);
         for(const [value,label] of values){
             const b=button(label,'mw-button',()=>{
-                if(b.getAttribute('aria-pressed')==='true')return;
+                if(gameHeld()||dead||busy||!allowed||!cfg||b.getAttribute('aria-pressed')==='true')return;
+                applyingMode=b;
+                clearTimeout(syncTimer);
+                modeFeedback('正在切换至'+label+'…','busy');
                 operation(async()=>{
-                    const was=online;
-                    if(kind==='policy')await native('switch_rule_mode',{rule_mode:value});
-                    else await native('switch_run_mode',{run_mode:value},90000);
-                    let s=await state();
-                    if((kind==='policy'?(s.policy||'').toLowerCase():tunValue(s))!==value)throw Error('读回状态与选择不同，请刷新。');
-                    if(kind==='tun'&&was&&!s.online){
-                        msg.textContent='接管方式已保存，等待核心重新启动…';
-                        for(let i=0;i<6&&!s.online&&!dead;i++){await new Promise(r=>setTimeout(r,1400));s=await state();}
+                    try{
+                        const was=online;
+                        if(kind==='policy')await native('switch_rule_mode',{rule_mode:value});
+                        else await native('switch_run_mode',{run_mode:value},90000);
+                        let s=await state();
+                        if(kind==='tun'&&was&&!s.online){
+                            modeFeedback('等待内核重新启动…','busy');
+                            for(let i=0;i<6&&!s.online&&!dead;i++){
+                                await new Promise(resolve=>setTimeout(resolve,1400));
+                                if(!dead)s=await state();
+                            }
+                        }
+                        if(dead)return;
+                        assimilate(s);
+                        const actual=kind==='policy'?(s.policy||'').toLowerCase():tunValue(s);
+                        if(actual!==value)throw Error('模式回读不一致，请刷新');
+                        modeFeedback(label+(online?'已生效':'已保存，内核未运行'),'success');
+                        msg.textContent='';
+                        last=online?Date.now():0;
+                        syncAfterMode();
+                    }catch(error){
+                        modeFeedback('切换失败，请检查内核状态','error');
+                        throw error;
+                    }finally{
+                        applyingMode=null;
                     }
-                    if(dead)return;assimilate(s);
-                    msg.textContent=caption+'已'+(online?'生效':'保存')+' · '+label;
-                    last=0;groupStamp=0;if(online)await loadGroups(true);
                 });
             });
-            b.dataset.kind=kind;b.dataset.value=value;b.setAttribute('aria-pressed','false');bar.append(b);strips.push(b);
+            b.dataset.kind=kind;
+            b.dataset.value=value;
+            b.setAttribute('aria-pressed','false');
+            if(kind==='tun'){
+                b.title=restartHint;
+                b.setAttribute('aria-description',restartHint);
+            }
+            bar.append(b);
+            strips.push(b);
         }
         return el('div','mg-mode-field',[el('span','mg-panel-label',caption),bar]);
     }
     function applyChoice(name){
-        if(!canApply(name)||busy||fetching||!online||!allowed||!catalog.includes(name))return;
+        if(gameHeld()||!canApply(name)||busy||fetching||!online||!allowed||!catalog.includes(name))return;
         const chosenGroup=group.value,previous=now;
         pendingName=name;
         return operation(async()=>{
@@ -176,6 +361,7 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
     let v6Key='',v6Running=false;
     v6Info.setAttribute('role','status');
     let classes=new Map(),region='',plan='',ordered=[],drawn=0;
+    let jobReadAt=0;
     const filters=el('div','mg-country-panel');filters.id='mg-country-options';filters.hidden=true;
     const filterLabel=el('span','mg-control-label','国家 / 方案');
     const quick=el('div','mg-country-quick'),filterToggle=button([filterLabel,kit.chevron()],'mg-action mg-country-toggle',()=>{
@@ -285,7 +471,7 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
     }
     function renderList(keepScroll=false){
         if(dead)return;
-        const scroll=keepScroll?list.scrollTop:0,limit=keepScroll?Math.max(80,drawn):80,reopen=expandedName;
+        const scroll=keepScroll?list.scrollTop:0,limit=keepScroll?Math.max(24,drawn):24,reopen=expandedName;
         ordered=sortedCatalog();drawn=0;
         for(const [key,{th,b,arrow,label}] of headers){
             const active=sortKey===key;
@@ -361,14 +547,14 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
     function locateNow(focus=false){
         if(!catalog.includes(now))return;
         if(!matches(now)){region='';plan='';renderFilters();}
-        renderList();const i=ordered.indexOf(now);if(i>=drawn)appendRows(i+1);
+        renderList();const i=ordered.indexOf(now);if(i>=drawn)appendRows(i+16);
         const b=rowButtons.get(now),tr=b.closest('tr');
         list.scrollTop+=tr.getBoundingClientRect().top-list.getBoundingClientRect().top-header.getBoundingClientRect().height-3;
         if(focus)b.focus({preventScroll:true});
     }
     const locate=button('定位已选','mg-action mg-locate',()=>locateNow(true));
     list.addEventListener('scroll',()=>{
-        if(drawn<ordered.length&&list.scrollHeight-list.clientHeight-list.scrollTop<list.clientHeight/2)appendRows(drawn+80);
+        if(drawn<ordered.length&&list.scrollHeight-list.clientHeight-list.scrollTop<list.clientHeight/2)appendRows(drawn+24);
     },{passive:true});
     const pendingTests=new Set(),groupTests=new Map(),testErrors=new Map();
     let launching=false,stopping='',finishedJob='';
@@ -456,6 +642,7 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
     }
     function acceptProbeState(s,items,caughtUp){
         if(dead||!cfg||s.profile&&s.profile!==delayProfile)return;
+        jobReadAt=performance.now();
         const wasTesting=testing,affected=new Set(pendingTests);pendingTests.clear();testing=s.status==='running';
         if(s.group){
             testErrors.delete(s.group);
@@ -475,7 +662,11 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         }
         for(const [name,b] of rowButtons)if(affected.has(exitFor.get(name)||name)){renderDelay(name,b);renderCapability(name,b);}
         if(!testing&&s.id&&caughtUp&&finishedJob!==s.id){
-            finishedJob=s.id;saveDelayCache();if(wasTesting&&detailsNear)v6Monitor.connect(true);renderList(true);
+            finishedJob=s.id;
+            saveDelayCache();
+            if(wasTesting&&detailsNear)v6Monitor.connect(true);
+            if(sortKey==='latency'||sortKey==='ipv6')renderList(true);
+            else paint();
         }
         else paint();
     }
@@ -514,9 +705,12 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
                 if(data.next<=i)throw Error('节点页游标无效');i=data.next;
             }while(true);
             {
+                const currentJob=nodeMonitor.state;
+                const hasSummary=jobReadAt>0 && performance.now()-jobReadAt<2000 &&
+                    currentJob.group===g && currentJob.profile===delayProfile && currentJob.status==='done';
                 const [previous,summary]=await Promise.all([
                     priorTests(g).catch(()=>null),
-                    measurements.groupSummary(g).catch(()=>null)
+                    hasSummary ? {ok:true,state:currentJob} : measurements.groupSummary(g).catch(()=>null)
                 ]);
                 if(dead||serial!==nodeEpoch||g!==group.value)return;
                 if(summary?.ok&&summary.state?.group===g&&summary.state.started>=(groupTests.get(g)?.started||0))
@@ -810,9 +1004,42 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         }catch(e){quotaFeedback.textContent=e.message||'用量查询失败';}
         finally{queryingQuota=false;if(!dead)paint();}
     });
-    const policyStrip=strip('policy','流量策略',[['rule','规则'],['global','全局'],['direct','直连']]);
-    const tunStrip=strip('tun','接管方式',[['','常规'],['-tun','TUN'],['-mix','混合']]);
-    const switches=el('div','mg-mode-strip',[policyStrip,tunStrip]);
+    function modePair(){
+        const policy=strip('policy','流量策略',[['rule','规则'],['global','全局'],['direct','直连']]);
+        const control=strip('tun','接管方式',[['','常规'],['-tun','TUN'],['-mix','混合']]);
+        return el('div','mg-mode-pair',[policy,control]);
+    }
+    const modeSlot=el('div','mg-mode-slot',modePair());
+    const heading=box.querySelector('.mg-head');
+    const identity=el('div','mg-console-name',[heading.querySelector('.mw-card-icon'),heading.querySelector('.mw-card-heading')]);
+    heading.prepend(identity,modeSlot);
+    const popupNotice=el('span','mg-mode-feedback',restartHint);
+    popupNotice.setAttribute('role','status');
+    const popup=el('div','mg-mode-popup');
+    popup.setAttribute('popover','auto');
+    popup.setAttribute('role','group');
+    popup.setAttribute('aria-label','OpenClash 快速切换');
+    function closeModes(){
+        if(popup.hidePopover && popup.matches(':popover-open'))popup.hidePopover();
+    }
+    function quickModes(anchor){
+        if(!popup.showPopover||dead)return false;
+        if(popup.matches(':popover-open'))return true;
+        if(!cfg)update(false);
+        const rect=anchor.getBoundingClientRect();
+        if(!popup.hasChildNodes()){
+            popup.append(modePair(),el('div','mg-game-quick',[popupNotice,makeGameButton()]));
+            paint();
+        }
+        popup.showPopover();
+        const width=popup.offsetWidth,height=popup.offsetHeight;
+        const x=Math.max(8,Math.min(innerWidth-width-8,rect.right-width));
+        const y=Math.max(8,Math.min(innerHeight-height-8,rect.bottom+8));
+        popup.style.left=x+'px';
+        popup.style.top=y+'px';
+        popup.querySelector('[aria-pressed=true]:enabled')?.focus({preventScroll:true});
+        return true;
+    }
     group.setAttribute('aria-label','策略组');reload.setAttribute('aria-label','刷新节点');reload.title='刷新节点';
     const chooseArea=el('section','mg-studio-card mg-node-area',[
         el('div','mg-node-toolbar',[el('h3','',['策略组',el('span','mg-toolbar-suffix','节点')]),kit.selectWrap(group,'mg-group-control'),groupInfo,reload,bench]),
@@ -881,10 +1108,35 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
     }
     const pause=button('暂停','mg-action',()=>{paused=!paused;pause.textContent=paused?'继续':'暂停';pause.setAttribute('aria-pressed',String(paused));if(!paused)refreshLogs(true);});
     const logArea=el('section','mg-studio-card mg-log-area',[el('div','mg-log-head',[el('div','mg-log-title',[el('h3','','运行日志'),logStatus,logFeedback]),el('div','mg-log-tools',[pause,copyLogs,clearLogs,link('完整日志 ↗','ocLog','mg-action')])]),logView]);
-    box.append(switches,el('div','mg-tun-note','更改接管方式会重启运行中的 OpenClash。'),el('div','mg-studio-columns',[chooseArea,el('div','mg-studio-side',[subsArea,logArea])]),msg);
-    const visibleObserver=new IntersectionObserver(rows=>{inView=rows[0].isIntersecting;if(inView)refreshLogs(true);});visibleObserver.observe(logArea);
+    const studio=el('div','mg-studio-columns',[chooseArea,el('div','mg-studio-side',[subsArea,logArea])]);
+    box.append(gameInfo,studio,msg,popup);
+    let overviewTimer=0,logsTimer=0;
+    const visibleObserver=new IntersectionObserver(rows=>{
+        inView=rows[0].isIntersecting;
+        clearTimeout(logsTimer);
+        if(inView)logsTimer=setTimeout(()=>refreshLogs(),850+kit.quietDelay());
+    });
+    visibleObserver.observe(logArea);
     function connectDetails(){
-        nodeMonitor.connect(resetReads);v6Monitor.connect(resetReads);resetReads=false;
+        nodeMonitor.connect(resetReads);
+        // Recent combined measurements already carry per-node IPv6 results.
+        // Fetch the separate historical run after the primary list is usable.
+        v6Monitor.connect(resetReads,460);
+        resetReads=false;
+    }
+    function openDetails(){
+        if(gameHeld()||dead||document.hidden||!detailsNear||!online)return;
+        const wait=kit.quietDelay();
+        if(wait>0){
+            overviewTimer=setTimeout(openDetails,Math.ceil(wait)+10);
+            return;
+        }
+        connectDetails();
+        if(needGroups||Date.now()-groupStamp>120000){
+            needGroups=false;
+            groupStamp=Date.now();
+            loadGroups(!catalogGroup,Date.now()-last<30000?cfg?.selectors:null);
+        }
     }
     const detailObserver=new IntersectionObserver(entries=>{
         for(const entry of entries){
@@ -895,21 +1147,26 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
                 continue;
             }
             detailsNear=entry.isIntersecting;
-            if(!detailsNear){nodeMonitor.suspend();v6Monitor.suspend();continue;}
-            if(!online||document.hidden)continue;
-            connectDetails();
-            if(needGroups||Date.now()-groupStamp>120000){
-                needGroups=false;groupStamp=Date.now();loadGroups(!catalogGroup,Date.now()-last<30000?cfg?.selectors:null);
+            clearTimeout(overviewTimer);
+            if(!detailsNear){
+                nodeMonitor.suspend();v6Monitor.suspend();
+                continue;
             }
+            if(!online||document.hidden)continue;
+            overviewTimer=setTimeout(openDetails,kit.quietDelay());
         }
     },{rootMargin:'120px 0px'});
     detailObserver.observe(chooseArea);detailObserver.observe(subsArea);
     function lock(on){busy=on;paint();}
-    async function update(force){
-        refreshLogs();if(dead||loading||busy||(!force&&Date.now()-last<30000))return;
+    async function update(force,confirmed){
+        if(!gameHeld())refreshLogs();
+        if(dead||loading||busy||gameBusy()||(!force&&Date.now()-last<30000))return;
         const gen=stateGeneration;loading=true;const was=online,oldCfg=cfg;
         try{
-            const s=await state();if(dead||gen!==stateGeneration||busy)return;assimilate(s);
+            const [s,g]=confirmed?[confirmed,null]:await Promise.all([state(),gameSupported?gameStatus().catch(()=>null):null]);
+            if(dead||gen!==stateGeneration||busy)return;
+            if(g?.state)observeGame(g);
+            if(!confirmed)assimilate(s);
             const subsList=Array.isArray(s.subs)?s.subs:[];
             const accountsChanged=!oldCfg||JSON.stringify(s.subs)!==JSON.stringify(oldCfg.subs);
             if(accountsChanged){
@@ -944,7 +1201,23 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,notify,onSummary})
         finally{loading=false;}
     }
     renderFilters();paint();
-    return {box,update,resume(){if(cfg&&online&&detailsNear)connectDetails();},dispose(){dead=true;nodeMonitor.dispose();v6Monitor.dispose();nodeEpoch++;quotaEpoch++;stateGeneration++;logEpoch++;clearTimeout(feedbackTimer);visibleObserver.disconnect();detailObserver.disconnect();}};
+    return {box,update,quickModes,closeModes,gameHeld,
+        syncGame(phase){
+            if(!phase||dead||changingGame||gameBusy()||phase===game?.state)return;
+            if(!game&&phase==='off')return;
+            if(phase==='entering'||phase==='leaving'){
+                stateGeneration++;observeGame({state:phase,owned:true});paint();
+            }else update(true);
+        },resume(){
+        if(game&&!gameBusy())update(false);
+        if(cfg&&online&&detailsNear)openDetails();
+    },dispose(){
+        dead=true;nodeMonitor.dispose();v6Monitor.dispose();
+        nodeEpoch++;quotaEpoch++;stateGeneration++;logEpoch++;
+        clearTimeout(overviewTimer);clearTimeout(logsTimer);clearTimeout(feedbackTimer);
+        clearTimeout(noticeTimer);clearTimeout(syncTimer);clearTimeout(watchGame);
+        visibleObserver.disconnect();detailObserver.disconnect();
+    }};
 }
 return baseclass.extend({panel:panel});
 

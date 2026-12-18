@@ -1,9 +1,14 @@
 #!/bin/sh
 set -eu
 base=/etc/mashiro-glass
+if [ -s "$base/game.state" ]; then
+    echo 'Exit game mode before removing its restore control.' >&2
+    exit 1
+fi
 head=/usr/share/ucode/luci/template/themes/argon/head.ut
 nav=/usr/share/luci/menu.d/luci-base.json
 [ -s "$base/original/head.ut" ] && [ -s "$base/original/luci-base.json" ] || { echo 'No original LuCI backup found.' >&2; exit 1; }
+rm -f /usr/libexec/rpcd/mashiro.game /etc/hotplug.d/iface/97-mashiro-game
 restore() {
     target=$1; original=$2; sum=$3; mode=$4
     if [ ! -f "$sum" ] || [ "$(sha256sum "$target" | cut -d' ' -f1)" = "$(cat "$sum")" ]; then

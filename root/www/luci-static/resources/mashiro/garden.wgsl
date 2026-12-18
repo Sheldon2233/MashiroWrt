@@ -115,9 +115,20 @@ fn plantVertex(param: vec2f, base: vec4f, axis: vec4f, wing: vec4f, ink: vec4f, 
     let sss: f32=pow(max(0.0,-lambert)*0.65+0.35,1.25)*thinEdge*sunlight;
     let wax: f32=pow(max(0.0,dot(n,normalize(vec3f(-0.32,0.44,0.84)))),22.0)*sunlight;
     let green: vec3f=ink.xyz*lighting+ink.xyz*0.30*sss+vec3f(0.115,0.175,0.042)*sss+vec3f(0.065,0.085,0.072)*wax;
+    // The light sources stay in world space as the blades turn with the wind.
+    // Bake their contribution at vertices, once per plant redraw.
+    let toLamp:vec3f = vec3f(-0.58,-0.34,0.29) - world;
+    let toMoon:vec3f = vec3f(0.63,0.42,0.34) - world;
+    let lantern:f32 = 1.0/(1.0+8.5*dot(toLamp,toLamp));
+    let moon:f32 = 1.0/(1.0+3.3*dot(toMoon,toMoon));
+    let lit:f32 = 0.16+0.84*abs(dot(n,normalize(toLamp)));
+    let rim:f32 = 0.45+thinEdge*0.94+wax*0.50;
+    let warm:vec3f = vec3f(0.56,0.34,0.094)*lantern*lit*rim;
+    let cool:vec3f = vec3f(0.092,0.245,0.186)*moon*rim*(0.48+0.52*abs(dot(n,normalize(toMoon))));
+    let nightColour:vec3f = green*vec3f(0.43,0.54,0.64)+warm+cool;
     var r: PlantVertex;
     r.clip=vec4f((screen.x*2.0-1.0)*eye,(1.0-screen.y*2.0)*eye,optical*eye,eye);
-    r.color=green;r.info=vec4f(t,side,kind,optical);return r;
+    r.color=mix(green,nightColour,state.motion.w);r.info=vec4f(t,side,kind,optical);return r;
 }
 fn leafPixel(colour: vec3f, v: vec4f) -> vec4f {
     let large: f32=smoothstep(1.7,2.9,v.z)*(1.0-smoothstep(4.4,5.0,v.z));
@@ -130,8 +141,8 @@ fn leafPixel(colour: vec3f, v: vec4f) -> vec4f {
     let hue: vec3f=colour*(lamina+0.034*veinlets+0.075*fan+tipGlow)+vec3f(0.082,0.095,0.032)*vein*(0.30+0.70*large);
     let atmosphere: f32=smoothstep(0.32,0.98,v.w);
     let day: vec3f=mix(hue,vec3f(0.56,0.70,0.64),atmosphere*0.54);
-    let duskBase: vec3f=hue*vec3f(0.36,0.50,0.52)+vec3f(0.012,0.032,0.042);
-    let dusk: vec3f=mix(duskBase,vec3f(0.065,0.135,0.155),atmosphere*0.42);
+    let duskBase: vec3f=hue+vec3f(0.037,0.018,0.057);
+    let dusk: vec3f=mix(duskBase,vec3f(0.23,0.193,0.302),atmosphere*0.57);
     return vec4f(mix(day,dusk,state.motion.w),v.w);
 }
 fn sky(uv:vec2f) -> vec4f {
@@ -151,16 +162,15 @@ fn sky(uv:vec2f) -> vec4f {
     let mistMid:vec3f=mix(vec3f(0.58,0.72,0.66),mistDeep,smoothstep(0.18,0.92,heightMix));
     let mistLight:vec3f=mix(mistMid,vec3f(0.83,0.89,0.84),smoothstep(0.18,0.95,glow));
 
-    let nightDeep:vec3f=mix(vec3f(0.045,0.105,0.125),vec3f(0.018,0.046,0.062),heightMix);
-    let nightMid:vec3f=mix(vec3f(0.095,0.195,0.225),nightDeep,smoothstep(0.15,0.88,heightMix));
-    let nightGlow:vec3f=mix(nightMid,vec3f(0.18,0.31,0.33),smoothstep(0.22,0.95,glow));
+    let nightDeep:vec3f=mix(vec3f(0.19,0.14,0.24),vec3f(0.09,0.075,0.13),heightMix);
+    let nightGlow:vec3f=mix(nightDeep,vec3f(0.36,0.27,0.36),smoothstep(0.22,0.95,glow));
 
     let texDay:vec4f=sharpAt(p);
     let texNight:vec4f=blurA(p);
     let dayBase:vec3f=mix(mistLight,texDay.rgb,texDay.a);
     let nightBase:vec3f=mix(nightGlow,texNight.rgb,texNight.a);
     let day:vec3f=clamp(dayBase+vec3f(0.95,0.92,0.80)*shafts*0.12,vec3f(0.0),vec3f(0.96));
-    let dusk:vec3f=clamp(nightBase+vec3f(0.26,0.42,0.44)*shafts*0.14,vec3f(0.0),vec3f(1.0));
+    let dusk:vec3f=clamp(nightBase+vec3f(0.58,0.43,0.26)*shafts*0.045,vec3f(0.0),vec3f(1.0));
     return vec4f(mix(day,dusk,state.motion.w),0.995);
 }
 fn downsample(uv:vec2f) -> vec4f {
@@ -194,9 +204,17 @@ fn forest(uv: vec2f) -> vec4f {
 @fragment fn farUnder(v:Vertex)->@location(0) vec4f{return vec4f(sharpAt(v.uv).rgb,1.0);}
 @fragment fn nearUnder(v:Vertex)->@location(0) vec4f{return vec4f(rearLayers(v.uv).rgb,1.0);}
 @fragment fn assemble(v:Vertex)->@location(0) vec4f{return forest(v.uv);}
-@fragment fn animateRear(v:Vertex)->@location(0) vec4f{return vec4f(forest(v.uv).rgb,1.0);}
+// Optical depth stays intact in the blur pyramid. Only the final live
+// surface opens up to the moving night sky behind it (leaves <= .98).
+override openSky: bool = false;
+fn canopyPixel(c:vec4f) -> vec4f {
+ if(!openSky || state.motion.w<0.5){return vec4f(c.rgb,1.0);}
+ let coverage:f32=1.0-smoothstep(0.981,0.995,c.a);
+ return vec4f(c.rgb*coverage,coverage);
+}
+@fragment fn animateRear(v:Vertex)->@location(0) vec4f{return canopyPixel(forest(v.uv));}
 @fragment fn ds(v:Vertex)->@location(0) vec4f{return downsample(v.uv);}
-@fragment fn raw(v:Vertex)->@location(0) vec4f{return vec4f(sharpAt(v.uv).rgb,1.0);}
+@fragment fn raw(v:Vertex)->@location(0) vec4f{return canopyPixel(sharpAt(v.uv));}
 @vertex fn panelVS(@builtin(vertex_index) i:u32,@location(0) box:vec4f,@location(1) sceneBox:vec4f,@location(2) localBox:vec4f,@location(3) shape:vec4f)->PanelOut {
  let q=vec2f(f32(i&1u),f32((i>>1u)&1u));let xy=box.xy+q*box.zw;var o:PanelOut;
  o.position=vec4f(xy.x*2.0-1.0,1.0-xy.y*2.0,0.0,1.0);o.screen=sceneBox.xy+q*sceneBox.zw;o.local=localBox.xy+q*localBox.zw;o.shape=shape;return o;

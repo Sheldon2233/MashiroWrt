@@ -106,6 +106,9 @@ function topology({el,button,card,chip}){
     }
     function select(k){
         if(!nodes.has(k))k='self';active=k;for(const [id,n] of nodes)n.button.setAttribute('aria-pressed',String(id===k));
+        for(const wire of wires){
+            wire.path.classList.toggle('is-selected',wire.from===k || wire.to===k);
+        }
         const d=nodes.get(k)?.data;detail.textContent=d?d.label+'　'+d.info:'';
     }
     function placeNodes(advance){
@@ -132,8 +135,20 @@ function topology({el,button,card,chip}){
         const n={data,dx:0,dy:0,vx:0,vy:0,drag:false,moved:false};
         const title=el('b'),sub=el('small'),sym=symbol(data.kind),b=button(null,'mg-map-node',()=>{if(!n.moved)select(n.data.key);n.moved=false;});
         b.append(sym,el('span','',[title,sub]));motionLayer.append(b);Object.assign(n,{button:b,title,sub,sym});sizes.set(b,n);ro.observe(b);
-        b.addEventListener('pointerdown',e=>{if(e.button!==0)return;n.drag=true;n.moved=false;n.sx=e.clientX-n.dx;n.sy=e.clientY-n.dy;b.setPointerCapture(e.pointerId);});
-        b.addEventListener('pointermove',e=>{if(!n.drag)return;n.dx=Math.max(-32,Math.min(32,e.clientX-n.sx));n.dy=Math.max(-25,Math.min(25,e.clientY-n.sy));if(Math.abs(n.dx)+Math.abs(n.dy)>4)n.moved=true;kick();});
+        b.addEventListener('pointerdown',e=>{
+            if(e.button!==0)return;
+            n.drag=true;n.moved=false;n.vx=n.vy=0;
+            n.sx=e.clientX-n.dx;n.sy=e.clientY-n.dy;
+            b.setPointerCapture(e.pointerId);
+        });
+        b.addEventListener('pointermove',e=>{
+            if(!n.drag)return;
+            const xRange=Math.min(86,width*.2),yRange=Math.min(60,height*.19);
+            n.dx=xRange*Math.tanh((e.clientX-n.sx)/xRange);
+            n.dy=yRange*Math.tanh((e.clientY-n.sy)/yRange);
+            if(Math.abs(n.dx)+Math.abs(n.dy)>4)n.moved=true;
+            kick();
+        });
         function release(){if(!n.drag)return;n.drag=false;if(n.moved)select(n.data.key);if(reduced())n.dx=n.dy=0;kick();}
         for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,release);
         return n;
@@ -159,7 +174,14 @@ function topology({el,button,card,chip}){
         for(const e of entries){
             if(e.target===plane){width=e.contentRect.width;height=e.contentRect.height;
                 if(width>0&&height>0)svg.setAttribute('viewBox','0 0 '+width+' '+height);}
-            else{const n=sizes.get(e.target);if(n){n.width=e.target.offsetWidth;n.height=e.target.offsetHeight;}}
+            else{
+                const n=sizes.get(e.target);
+                if(n){
+                    const size=e.borderBoxSize?.[0];
+                    n.width=size?.inlineSize??e.target.offsetWidth;
+                    n.height=size?.blockSize??e.target.offsetHeight;
+                }
+            }
         }
         if(visible){placeNodes(false);kick();}
     });ro.observe(plane);

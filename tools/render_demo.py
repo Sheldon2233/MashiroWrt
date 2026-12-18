@@ -117,6 +117,44 @@ def port_motion(page, name):
     frames[0].save(DOC/name,save_all=True,append_images=frames[1:],duration=155,loop=0,optimize=True)
 
 
+def game_motion(page):
+    """Check both directions using only demo.js and show the matching quick controls."""
+    tile=page.locator('.mg-metric[data-metric=clash]')
+    tile.click(button='right')
+    popup=page.locator('.mg-mode-popup')
+    switch=popup.locator('.mg-game-switch')
+    switch.wait_for(state='visible')
+    settle(page,280)
+    y=tile.bounding_box()['y']
+    bounds=popup.bounding_box()
+    clip={'x':bounds['x']-12,'y':y-10,'width':bounds['width']+24,
+          'height':bounds['y']+bounds['height']-y+22}
+    frames=[]
+    delays=[]
+    def record(ms):
+        frames.append(Image.open(io.BytesIO(page.screenshot(clip=clip))).convert('RGB'))
+        delays.append(ms)
+    def selected():
+        return popup.locator('.mg-mode-choices [aria-pressed=true]').all_text_contents()
+    previous=selected()
+    assert previous==['规则','TUN'],previous
+    record(1600)
+    for enable in (True,False):
+        switch.click()
+        page.mouse.move(2,2)
+        assert switch.get_attribute('aria-busy')=='true'
+        record(580)
+        popup.locator('.mg-game-switch[aria-busy=false]').wait_for(timeout=5000)
+        settle(page,320)
+        assert switch.get_attribute('aria-checked')==str(enable).lower()
+        assert selected()==(['直连','关闭'] if enable else previous)
+        assert popup.locator('.mg-mode-choices button:enabled').count()==(0 if enable else 6)
+        record(2300 if enable else 800)
+    frames[0].save(DOC/'game-mode.gif',save_all=True,append_images=frames[1:],
+                   duration=delays,loop=0,optimize=True)
+    page.keyboard.press('Escape')
+
+
 def cover(browser):
     # Composite the two offline renders in CSS at identical physical coordinates.
     page=browser.new_page(viewport={'width':1440,'height':938})
@@ -145,6 +183,7 @@ def render(page):
         screenshot(page,still)
         motion(page,gif)
     cover(page.context.browser)
+    game_motion(page)
     page.evaluate("document.querySelectorAll('.mg-detail').forEach(e=>e.open=true)")
     full_height(page)
     page.locator('.mg-node-record').first.wait_for(timeout=6000)

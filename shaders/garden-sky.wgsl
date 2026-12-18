@@ -15,15 +15,14 @@ fn sky(uv:vec2f) -> vec4f {
     let mistMid:vec3f=mix(vec3f(0.58,0.72,0.66),mistDeep,smoothstep(0.18,0.92,heightMix));
     let mistLight:vec3f=mix(mistMid,vec3f(0.83,0.89,0.84),smoothstep(0.18,0.95,glow));
 
-    let nightDeep:vec3f=mix(vec3f(0.045,0.105,0.125),vec3f(0.018,0.046,0.062),heightMix);
-    let nightMid:vec3f=mix(vec3f(0.095,0.195,0.225),nightDeep,smoothstep(0.15,0.88,heightMix));
-    let nightGlow:vec3f=mix(nightMid,vec3f(0.18,0.31,0.33),smoothstep(0.22,0.95,glow));
+    let nightDeep:vec3f=mix(vec3f(0.19,0.14,0.24),vec3f(0.09,0.075,0.13),heightMix);
+    let nightGlow:vec3f=mix(nightDeep,vec3f(0.36,0.27,0.36),smoothstep(0.22,0.95,glow));
 
     let texDay:vec4f=sharpAt(p);
     let texNight:vec4f=blurA(p);
     let dayBase:vec3f=mix(mistLight,texDay.rgb,texDay.a);
     let nightBase:vec3f=mix(nightGlow,texNight.rgb,texNight.a);
     let day:vec3f=clamp(dayBase+vec3f(0.95,0.92,0.80)*shafts*0.12,vec3f(0.0),vec3f(0.96));
-    let dusk:vec3f=clamp(nightBase+vec3f(0.26,0.42,0.44)*shafts*0.14,vec3f(0.0),vec3f(1.0));
+    let dusk:vec3f=clamp(nightBase+vec3f(0.58,0.43,0.26)*shafts*0.045,vec3f(0.0),vec3f(1.0));
     return vec4f(mix(day,dusk,motion.w),0.995);
 }

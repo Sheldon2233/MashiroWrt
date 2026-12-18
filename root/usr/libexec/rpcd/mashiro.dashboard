@@ -132,10 +132,15 @@ function settings() {
 if (ARGV[0]=='list') print('{"snapshot":{},"settings":{},"history":{"start":0,"end":0}}\n');
 else if (ARGV[0]=='record') record(snapshot);
 else if (ARGV[0]=='call' && ARGV[1]=='snapshot') {
+    // Add the operation stamp to the cached response, without waking the
+    // recorder or polling Mihomo again on each tab's ordinary refresh.
+    let stamp=line('/var/run/mashiro-game/job');
+    let phase=stamp ? split(stamp,' ')[0] : (fs.stat('/etc/mashiro-glass/game.state') ? 'on' : 'off');
+    if (!match(phase,/^(entering|leaving|on|off|error)$/)) phase='error';
     let data=recent();
-    if (data) print(data);
+    if (data) print(replace(data,/^\s*\{/,sprintf('{"gamePhase":"%s",',phase)));
     else {
-        let s=snapshot();s.series=[];s.archive={status:'记录器未就绪',last:null};
+        let s=snapshot();s.gamePhase=phase;s.series=[];s.archive={status:'记录器未就绪',last:null};
         print(sprintf('%J\n',s));
     }
 }

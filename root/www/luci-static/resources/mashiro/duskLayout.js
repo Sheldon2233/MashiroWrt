@@ -29,11 +29,11 @@ function nav({el,link,chip,button,show,health}) {
     const footer=el('div','sidebar-footer',[el('div','oom-mini-head',[el('span','','内存水位'),p]),el('div','oom-mini-bar',m),el('div','oom-mini-meta',[f,el('span','','可用内存')])]);
     region.append(footer);shell.append(region);shell.style.removeProperty('display');
     return {
-        update(s,used){
+        update(s,used,phase){
             const name=s.model||s.host||'ImmortalWrt';
             if(name!==model.textContent){model.textContent=model.title=name;}
             p.textContent=used.toFixed(1)+'%';m.style.width=used+'%';f.textContent=(s.ram.available/1073741824).toFixed(2)+' GiB';
-            kit.setChip(tags.clash,s.clash.running?'运行中':'未运行',s.clash.running?'pos':'neutral');
+            kit.setChip(tags.clash,phase==='on'?'游戏直连':phase==='entering'||phase==='leaving'?'切换中':s.clash.running?'运行中':'未运行',phase==='on'||s.clash.running?'pos':'neutral');
             const radioOn=s.radios.some(r=>r.up);kit.setChip(tags.wifi,radioOn?'ON':'OFF',radioOn?'pos':'neutral');
             footer.classList.toggle('mg-caution',used>=health());},
         select(key){for(const [name,item] of Object.entries(items)){const active=name===key;item.classList.toggle('active',active);item.setAttribute('aria-current',active?'page':'false');}},
@@ -63,7 +63,7 @@ function topology({el,card,chip}) {
     }};
 }
 
-function config({el,chip,button,link,card,field,live,cfg,allowed,preferences,savePrefs,apply,back,size,alertText}) {
+function config({el,chip,button,link,card,field,live,cfg,allowed,gaming,preferences,savePrefs,apply,back,size,alertText}) {
     const page=el('div','mg-ref mg-config-page'), grid=el('div','config-grid');
     const edits=[], locals=[];
     function section(name,badge,col,icon,tone){
@@ -105,7 +105,12 @@ function config({el,chip,button,link,card,field,live,cfg,allowed,preferences,sav
     if(cfg.dhcp)net.append(el('div','cfg-row-2col',[readonly('上游 DNS',(live.networks.wan.dns||[]).slice(0,2).join(' · ')),input('LAN DHCP 租约',cfg.dhcp.lease,'dhcp',cfg.dhcp.id,'leasetime',null,v=>/^(?:[1-9][0-9]{0,5}[smhdw]|infinite)$/.test(v)||'租约格式示例：12h、30m。')]));
     if(cfg.system)net.append(input('设备主机名',cfg.system.hostname,'system',cfg.system.id,'hostname',null,v=>/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v)||'主机名请使用字母、数字和连字符。'));
     net.append(inlineRow('网络与防火墙','接口、DHCP 和转发策略',link('接口设置 ↗','network','quick-chip')));
-    const oc=section('OpenClash 核心与配置',live.clash.running?'运行中':'未运行',live.clash.running?'mint':'neutral','globe','violet');
+    const oc=section('OpenClash 核心与配置',gaming?'游戏模式':live.clash.running?'运行中':'未运行',live.clash.running?'mint':'neutral','globe','violet');
+    if(gaming){
+        const back=el('a','quick-chip mw-button','查看开关');
+        back.href='#nodes';
+        oc.append(inlineRow('游戏模式','请先退出游戏模式，再修改代理设置。',back));
+    }else{
     const levels=[['0','沿用配置文件'],['error','Error'],['warning','Warning'],['info','Info'],['debug','Debug'],['silent','Silent']];
     const log=cfg.oc?.log;
     if(log!=null && !levels.some(v=>v[0]===log))levels.push([log,log]);
@@ -113,6 +118,7 @@ function config({el,chip,button,link,card,field,live,cfg,allowed,preferences,sav
     oc.append(inlineRow('Mihomo 内核',live.clash.installed?'内核文件已安装':'尚未检测到内核文件',link('内核设置 ↗','ocSettings','quick-chip')),
         inlineRow('配置与订阅','节点、策略组与订阅更新',link('配置订阅 ↗','ocSub','quick-chip')),
         threshold('核心 RSS 提醒水位','ocWarn',64,512,16,' MiB'));
+    }
     const wifi=section('无线 Wi-Fi 快速配置','双频控制','sky',kit.icon(4),'info');
     for(const r of [...live.radios].sort((a,b)=>b.band.localeCompare(a.band))){
         const bandName=({'2g':'2.4 GHz','5g':'5 GHz','6g':'6 GHz'})[r.band]||r.band;
@@ -152,66 +158,192 @@ function config({el,chip,button,link,card,field,live,cfg,allowed,preferences,sav
     page.append(grid,dock);state();return page;
 }
 
-function appearanceMenu(actions){
-    const root=actions?.querySelector('#argon-appearance');
-    if(!root)return ()=>{};
-    let panel=null,trigger=null,changes=null,frame=0,listening=false;
-    const observer=new MutationObserver(bind);
-    function place(){
-        if(!panel?.matches(':popover-open'))return;
-        const a=trigger.getBoundingClientRect(),v=window.visualViewport;
-        const vx=v?.offsetLeft||0,vy=v?.offsetTop||0,w=v?.width||innerWidth,h=v?.height||innerHeight;
-        const pad=8,gap=6,bottom=vy+h-pad,top=vy+pad;
-        panel.style.setProperty('--mg-menu-width',Math.min(192,w-2*pad)+'px');
-        panel.style.setProperty('--mg-menu-max',Math.max(32,h-2*pad)+'px');
-        const r=panel.getBoundingClientRect(),inSide=!!trigger.closest('.mg-nav-tools');
-        const above=a.top-gap-top,below=bottom-a.bottom-gap;
-        const up=inSide?(above>=r.height||above>below):(below<r.height&&above>below);
-        const x=Math.max(vx+pad,Math.min(vx+w-pad-r.width,inSide?a.left:a.right-r.width));
-        const y=Math.max(top,Math.min(bottom-r.height,up?a.top-gap-r.height:a.bottom+gap));
-        panel.style.setProperty('--mg-menu-left',Math.round(x)+'px');panel.style.setProperty('--mg-menu-top',Math.round(y)+'px');
+function appearanceMenu(nativeRoot) {
+    const html = document.documentElement;
+    const system = matchMedia('(prefers-color-scheme: dark)');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const lifecycle = new AbortController();
+    const {signal} = lifecycle;
+    const labels = {light:'浅色', dark:'深色', normal:'跟随系统'};
+    const trigger = kit.el('button','mg-utility mg-theme-switch');
+    const menu = kit.el('div','mg-theme-options');
+    const choices = new Map();
+    let transition, holdTimer, held = false, requestedMode = null, preparingMode = null;
+    let localMode = '';
+    trigger.type = 'button';
+    trigger.setAttribute('aria-haspopup','menu');
+    trigger.setAttribute('aria-controls','mg-theme-options');
+    trigger.setAttribute('aria-expanded','false');
+    menu.id = 'mg-theme-options';
+    menu.setAttribute('role','menu');
+    menu.setAttribute('aria-label','主题外观');
+    menu.hidden = true;
+
+    function currentMode() {
+        return localMode || nativeRoot?.dataset.mode || html.dataset.argonMode || 'normal';
     }
-    function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;place();});}
-    function listen(on){
-        if(on===listening)return;listening=on;
-        const fn=on?'addEventListener':'removeEventListener';
-        window[fn]('resize',schedule);document[fn]('scroll',schedule,true);
-        window.visualViewport?.[fn]('scroll',schedule);window.visualViewport?.[fn]('resize',schedule);
+    function isNight(current=currentMode()) {
+        return current === 'dark' || (current === 'normal' && system.matches);
     }
-    function sync(){
-        if(!panel||typeof panel.showPopover!=='function'||!panel.isConnected)return;
-        if(panel.hidden){
-            if(panel.matches(':popover-open'))panel.hidePopover();
-            listen(false);return;
+    function reflect() {
+        const night = isNight();
+        const action = night ? '切换至浅色' : '切换至深色';
+        if(trigger.dataset.target !== action) {
+            trigger.replaceChildren(icon(night ? 'sun' : 'moon'));
+            trigger.dataset.target = action;
+            trigger.setAttribute('aria-label',action);
+            trigger.title = action + ' · 长按、右键或按 ↓ 选择模式';
         }
-        if(!panel.matches(':popover-open'))panel.showPopover();
-        place();listen(true);
-        if(document.activeElement===trigger||document.activeElement===document.body){
-            panel.querySelector('input:checked:not(:disabled)')?.focus({preventScroll:true});
-        }
-    }
-    let caption=null,arrow=null,indicator=null;
-    function bind(){
-        const f=root.querySelector('#argon-appearance-options'),b=root.querySelector('.argon-appearance-trigger');
-        if(!f||!b||f===panel)return;
-        changes?.disconnect();panel=f;trigger=b;caption=kit.el('span','mg-appearance-label','主题外观');arrow=kit.chevron();
-        const ns='http://www.w3.org/2000/svg';indicator=document.createElementNS(ns,'svg');
-        indicator.classList.add('mg-appearance-icon');indicator.setAttribute('viewBox','0 0 24 24');indicator.setAttribute('aria-hidden','true');
-        const shapes={normal:'M3 4h18v13H3z M12 17v4m-5 0h10',light:'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',dark:'M19.7 15.2A8.6 8.6 0 0 1 9 4a8.5 8.5 0 1 0 10.7 11.2Z'};
-        for(const [mode,path] of Object.entries(shapes)){const s=document.createElementNS(ns,'path');s.dataset.mode=mode;s.setAttribute('d',path);indicator.append(s);}
-        b.append(indicator,caption,arrow);f.classList.add('mg-appearance-popup');
-        if(typeof f.showPopover==='function'){
-            f.setAttribute('popover','manual');changes=new MutationObserver(sync);
-            changes.observe(f,{attributes:true,attributeFilter:['hidden']});sync();
+        for(const [mode,option] of choices) {
+            option.setAttribute('aria-checked',String(currentMode() === mode));
         }
     }
-    observer.observe(root,{childList:true});bind();
-    return ()=>{
-        observer.disconnect();changes?.disconnect();listen(false);cancelAnimationFrame(frame);
-        if(panel){if(typeof panel.hidePopover==='function'&&panel.matches(':popover-open'))panel.hidePopover();panel.removeAttribute('popover');panel.classList.remove('mg-appearance-popup');}
-        caption?.remove();arrow?.remove();indicator?.remove();
-    };
+    function close(restoreFocus = false) {
+        if(menu.hidden)return;
+        menu.hidden = true;
+        trigger.setAttribute('aria-expanded','false');
+        if(restoreFocus)trigger.focus({preventScroll:true});
+    }
+    function open() {
+        menu.hidden = false;
+        trigger.setAttribute('aria-expanded','true');
+        choices.get(currentMode())?.focus({preventScroll:true});
+    }
+    function apply(mode) {
+        // Argon's own input implements permissions, saving and rollback on failure.
+        const input = nativeRoot?.querySelector('input[type="radio"][value="'+mode+'"]');
+        if(input && !input.disabled) {
+            localMode = '';
+            if(!input.checked)input.click();
+            else html.dataset.argonMode = mode;
+        } else {
+            // Embedded and read-only sessions can still change this page's colors.
+            localMode = mode;
+            html.dataset.argonMode = mode;
+        }
+        reflect();
+    }
+    async function preparePoster(mode) {
+        const dark=mode==='dark'||(mode==='normal' && system.matches);
+        const property=dark?'--garden-dark-art':'--garden-light-art';
+        const source=getComputedStyle(html).getPropertyValue(property).trim();
+        if(!source.startsWith('url('))return;
+        const path=source.slice(4,-1).trim().replace(/^["']|["']$/g,'');
+        const image=new Image();
+        const sheet=document.getElementById('mashiro-assets');
+        image.src=new URL(path,sheet?.href||document.baseURI).href;
+        let timeout;
+        try {
+            // Decoding first avoids an empty background on a cold cache.
+            await Promise.race([image.decode(),new Promise(resolve=>{timeout=setTimeout(resolve,350);})]);
+        } finally { clearTimeout(timeout); }
+    }
+    function choose(mode) {
+        close(true);
+        // Coalesce taps while an image is decoding or Argon is saving.
+        requestedMode=mode;
+        flushMode();
+    }
+    async function flushMode() {
+        if(signal.aborted || !requestedMode || preparingMode || nativeRoot?.querySelector('[aria-busy=true]'))return;
+        const mode=requestedMode;
+        requestedMode=null;
+        if(mode===currentMode())return;
+        preparingMode=mode;
+        const still=reduced.matches || html.classList.contains('mg-still');
+        try{
+            if(!still){
+                try{await preparePoster(mode);}catch{/* The worker can still render the selected sky. */}
+            }
+            if(signal.aborted || (requestedMode && requestedMode!==mode))return;
+            transition?.skipTransition();
+            if(!document.startViewTransition || still)apply(mode);
+            else await reveal(mode);
+        } finally {
+            preparingMode=null;
+            if(requestedMode)flushMode();
+        }
+    }
+    function reveal(mode) {
+        const rect = trigger.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const radius = Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)));
+        // Reveal only the two UI panes. A single live sky stays underneath,
+        // with no frozen copy of a streak appearing over the cards.
+        const content=document.querySelector('.main > .main-right')?.getBoundingClientRect();
+        const sidebar=document.querySelector('.main > .main-left')?.getBoundingClientRect();
+        html.style.setProperty('--content-origin',(x-(content?.left||0))+'px '+(y-(content?.top||0))+'px');
+        html.style.setProperty('--sidebar-origin',(x-(sidebar?.left||0))+'px '+(y-(sidebar?.top||0))+'px');
+        html.style.setProperty('--reveal-r',radius+'px');
+        html.classList.add('mg-revealing');
+        const active = document.startViewTransition(()=>{
+            if(!signal.aborted&&(!requestedMode||requestedMode===mode))apply(mode);
+        });
+        transition = active;
+        active.ready.catch(()=>{});
+        active.finished.finally(()=>{
+            if(transition!==active)return;
+            transition = null;
+            html.classList.remove('mg-revealing');
+        });
+        return active.updateCallbackDone;
+    }
+
+    for(const [mode, symbol] of [['light','sun'],['dark','moon'],['normal','monitor']]) {
+        const option = kit.el('button','',[icon(symbol),kit.el('span','',labels[mode])]);
+        option.type = 'button';
+        option.setAttribute('role','menuitemradio');
+        option.addEventListener('click',()=>choose(mode),{signal});
+        choices.set(mode,option);
+        menu.append(option);
+    }
+    trigger.addEventListener('click',event=>{
+        if(held && event.detail){held=false;return;}
+        if(event.shiftKey)open();
+        else if(!menu.hidden)close(true);
+        else choose(isNight(requestedMode||preparingMode||currentMode())?'light':'dark');
+    },{signal});
+    trigger.addEventListener('keydown',event=>{
+        if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();open();}
+    },{signal});
+    trigger.addEventListener('contextmenu',event=>{event.preventDefault();open();},{signal});
+    trigger.addEventListener('pointerdown',event=>{
+        held = false;
+        if(event.pointerType!=='mouse')holdTimer=setTimeout(()=>{held=true;open();},470);
+    },{signal});
+    const cancelHold=()=>clearTimeout(holdTimer);
+    for(const type of ['pointerup','pointercancel','pointerleave'])trigger.addEventListener(type,cancelHold,{signal});
+    menu.addEventListener('keydown',event=>{
+        const items=[...choices.values()];
+        if(event.key==='Escape'){event.preventDefault();close(true);}
+        if(event.key==='ArrowDown' || event.key==='ArrowUp'){
+            event.preventDefault();
+            const index=items.indexOf(document.activeElement)+(event.key==='ArrowDown'?1:-1);
+            items[(index+items.length)%items.length].focus({preventScroll:true});
+        }
+    },{signal});
+    function dismiss(event){
+        if(!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target))close();
+    }
+    document.addEventListener('pointerdown',dismiss,{signal,capture:true});
+    document.addEventListener('focusin',dismiss,{signal});
+    const observer = new MutationObserver(()=>{
+        reflect();
+        if(requestedMode)flushMode();
+    });
+    observer.observe(html,{attributes:true,attributeFilter:['data-argon-mode']});
+    if(nativeRoot)observer.observe(nativeRoot,{subtree:true,attributes:true,attributeFilter:['data-mode','aria-busy']});
+    system.addEventListener('change',reflect,{signal});
+    reflect();
+    return {button:trigger,menu,dispose(){
+        cancelHold();
+        lifecycle.abort();
+        observer.disconnect();
+        transition?.skipTransition();
+    }};
 }
+
 function metricMorph(row, wireless, pane) {
     const motionPref=matchMedia('(prefers-reduced-motion: reduce)');
     const cards=Array.from(row.querySelectorAll(':scope > .mg-metric'),card=>{
@@ -231,7 +363,21 @@ function metricMorph(row, wireless, pane) {
     }
     const px=n=>n.toFixed(3)+'px';
     let active=false,dead=false,dirty=true,frame=0,lastTime=0,progress=0,start=0,travel=160;
+    let scrollPosition=0,foldStart=0;
     let rendered=-1,animating=false,paneTop=0,pinTop=0,compactBlock=0,paneWidth=0;
+    const content = row.nextElementSibling;
+    let flowHeight = 0, contentGap = 0, lastCut = 0;
+    function clipFallback(scroll) {
+        if (!content) return;
+        // While there is only a poster, keep text from showing through the
+        // transparent gaps between pinned cards. The GPU clips each card itself.
+        const folded = active && scroll > foldStart && document.documentElement.dataset.gardenStage !== 'garden';
+        const shrink = (flowHeight - compactBlock) * ease(progress);
+        const cut = folded ? Math.ceil(Math.max(0, scroll - foldStart - shrink - contentGap + 6)) : 0;
+        if (lastCut === cut) return;
+        lastCut = cut;
+        content.style.clipPath = cut ? 'inset('+cut+'px -30px -30px round 16px)' : '';
+    }
     const measured=new Map();
     // The GL masks use the same resolved layout as the four real hit targets.
     // Sampling each animated DOM rectangle would force style resolution at 240 Hz.
@@ -255,10 +401,14 @@ function metricMorph(row, wireless, pane) {
         }
     }
     function fitViewport(height){
+        // start is the unscrolled top edge in pane coordinates. Keep that
+        // space above the cards and include it when landing on a shortcut.
         const room=Math.max(32,height-Math.min(56,height*.08));
-        pinTop=Math.min(0,room-compactBlock);
-        row.style.setProperty('--fold-pin',px(pinTop));
-        pane.style.setProperty('--fold-scroll-inset',px(Math.min(compactBlock,room)+(height-compactBlock>=100?20:8)));
+        pinTop=Math.min(start,room-compactBlock);
+        foldStart=start-pinTop;
+        row.style.setProperty('--fold-pin',pinTop+'px');
+        const bottom=pinTop+compactBlock;
+        pane.style.setProperty('--fold-scroll-inset',px(bottom+(height-bottom>=100?20:8)));
     }
     function readGeometry(){
         if(row.hasAttribute('data-fold'))clearPose();
@@ -266,6 +416,8 @@ function metricMorph(row, wireless, pane) {
         const reference=wireless.getBoundingClientRect();
         if(reference.height<=0||!pane.clientHeight)return false;
         const origin=row.parentElement.getBoundingClientRect().top,fullHeight=row.getBoundingClientRect().height;
+        flowHeight=fullHeight;
+        contentGap=parseFloat(getComputedStyle(row.parentElement).rowGap)||0;
         start=origin-pane.getBoundingClientRect().top+pane.scrollTop;
         // All geometry reads precede the writes. Every coordinate is relative to
         // the original card, so neither the sidebar nor its breakpoints are approximated.
@@ -363,9 +515,10 @@ function metricMorph(row, wireless, pane) {
     function tick(now){
         frame=0;
         if(!active||dead||document.hidden||!row.isConnected)return;
-        if(pane.scrollTop<=0&&!progress){lastTime=0;draw(0);return;}
+        if(scrollPosition<=0&&!progress){lastTime=0;draw(0);return;}
         if(dirty&&!readGeometry())return;
-        const target=pane.scrollTop<=0?0:clamp((pane.scrollTop-start)/travel);
+        const scrollTop=pane.scrollTop;
+        const target=scrollTop<=0?0:clamp((scrollTop-foldStart)/travel);
         const still=motionPref.matches||document.documentElement.classList.contains('mg-still');
         if(still){
             progress=target>=.5?1:0;
@@ -375,6 +528,7 @@ function metricMorph(row, wireless, pane) {
             if(Math.abs(target-progress)<.0015)progress=target;
         }
         draw(progress);
+        clipFallback(scrollTop);
         markAnimating(progress!==target&&!still);
         if(animating){lastTime=now;frame=requestAnimationFrame(tick);}
         else lastTime=0;
@@ -384,12 +538,20 @@ function metricMorph(row, wireless, pane) {
         if(document.hidden){cancelAnimationFrame(frame);frame=lastTime=0;markAnimating(false);}
         else schedule();
     }
-    function resize(){dirty=true;schedule();}
+    function resize(){
+        dirty=true;
+        if(scrollPosition>0||progress>0)schedule();
+        else row.style.removeProperty('--fold-pin');
+    }
     function scroll(){
+        scrollPosition=pane.scrollTop;
         // Once fully expanded, the next gesture captures the current text, for
         // example a new proxy name or a legend that has wrapped since opening.
-        if(!progress&&pane.scrollTop>start)dirty=true;
-        if(!dirty&&((progress===1&&pane.scrollTop>=start+travel)||(!progress&&pane.scrollTop<=start)))return;
+        if(!progress&&scrollPosition>foldStart)dirty=true;
+        if(!dirty&&((progress===1&&scrollPosition>=foldStart+travel)||(!progress&&scrollPosition<=foldStart))){
+            clipFallback(scrollPosition);
+            return;
+        }
         schedule();
     }
     const size=new ResizeObserver(entries=>{
@@ -398,6 +560,8 @@ function metricMorph(row, wireless, pane) {
         }else resize();
     });
     size.observe(pane,{box:'border-box'});size.observe(wireless,{box:'border-box'});
+    const gardenStage = new MutationObserver(()=>clipFallback(scrollPosition));
+    gardenStage.observe(document.documentElement,{attributes:true,attributeFilter:['data-garden-stage']});
     pane.addEventListener('scroll',scroll,{passive:true});
     motionPref.addEventListener('change',schedule);
     document.addEventListener('visibilitychange',visibility);
@@ -407,13 +571,15 @@ function metricMorph(row, wireless, pane) {
             if(active===on)return;
             active=on;pane.classList.toggle('mg-scroll-metrics',on);
             if(on)resize();
-            else{cancelAnimationFrame(frame);frame=0;lastTime=0;progress=0;markAnimating(false);draw(0);pane.style.removeProperty('--fold-scroll-inset');}
+            else{cancelAnimationFrame(frame);frame=0;lastTime=0;progress=0;markAnimating(false);draw(0);clipFallback(0);pane.style.removeProperty('--fold-scroll-inset');}
         },
         prepareJump(){
             if(active&&row.isConnected&&(dirty||!progress)&&readGeometry())draw(progress);
         },
         dispose(){
+            gardenStage.disconnect();
             dead=true;active=false;cancelAnimationFrame(frame);markAnimating(false);size.disconnect();
+            clipFallback(0);
             pane.removeEventListener('scroll',scroll);motionPref.removeEventListener('change',schedule);
             document.removeEventListener('visibilitychange',visibility);document.fonts?.removeEventListener('loadingdone',resize);
             pane.classList.remove('mg-scroll-metrics');pane.style.removeProperty('--fold-scroll-inset');

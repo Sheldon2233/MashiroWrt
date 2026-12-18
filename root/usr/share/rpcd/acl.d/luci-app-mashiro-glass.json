@@ -22,6 +22,11 @@
       }
     }
   },
+  "luci-app-mashiro-game": {
+    "description": "Suspend or restore OpenClash across the whole router",
+    "read": { "ubus": { "mashiro.game": ["game_status"] } },
+    "write": { "ubus": { "mashiro.game": ["set_game"] } }
+  },
   "luci-app-mashiro-proxy": {
     "description": "Read local OpenClash metadata and control manually selectable groups",
     "read": {

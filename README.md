@@ -2,29 +2,29 @@
 
 # 🌿 MashiroWrt
 
-**在一张屏幕上，看见家里的网络如何运转。**
+**把流量曲线、设备拓扑和代理状态放在同一张仪表盘上。**
 
 ImmortalWrt · LuCI / Argon · WebGPU / WebGL 2 · 简体中文
 
 **龙物 S20 系列已实机验证**　·　测试机型 CLX S20P（ARM64）
 
-[**下载 1.1**](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.1.0)　·　[安装与卸载](docs/install.md)　·　[性能与架构](#一次采样多处查看)　·　[可选扩展](docs/extensions.md)
+[**下载 1.2**](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0)　·　[**离线体验**](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)　·　[安装与升级](docs/install.md)　·　[界面图集](docs/gallery.md)　·　[可选扩展](docs/extensions.md)
 
 <img src="docs/day-night.png" alt="同一时刻的 MashiroWrt 仪表盘，斜线左侧为白天，右侧为夜晚" width="100%">
 
 <sub>左侧日景，右侧夜景。两边显示同一组采样。</sub>
 
-[日间全页长图](docs/full-day.png)　·　[夜间全页长图](docs/full-night.png)　·　[手机视图](docs/mobile.png)　·　[界面图集](docs/gallery.md)
+[日间全页长图](docs/full-day.png)　·　[夜间全页长图](docs/full-night.png)　·　[手机视图](docs/mobile.png)
 
 </div>
 
 直播偶尔停顿时，先看看 WAN 下行是否突然跌落，再看 LAN 发送和 CPU 是否在同一秒发生变化。把指针移到曲线上，虚线、圆点和时间戳会标出那一刻的读数。想追溯昨晚的波动，可以把单张图切到历史区间，让另外三张继续走实时数据。
 
-1.1 把日夜光影收进页头的留白里。桌面首屏并列四张读数卡，手机用两列，图表和工具在下方顺序展开。
+**先试试 1.2 的昼夜切换。** 下载[单文件演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，用桌面浏览器打开，点击右上角的月亮。风里的花瓣会收成光点，五颗流星以不同的速度穿过蕨叶间的空隙。再点击太阳，流星会变回花瓣。演示使用虚构数据，可以离线试用开关、拓扑和节点列表，无需连接路由器。
 
 ## 往下滚，四张卡片还在原处
 
-CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，次要说明淡出，数字和单位一起缩放。滚回顶部，分项占比重新展开。点击 CPU 或内存可直接定位到曲线。
+CPU、内存、存储和 OpenClash 各自沿原列收起，顶边始终对齐侧栏。图标让出空间，次要说明淡出，数字和单位一起缩放。滚回顶部，分项占比重新展开。点击 CPU 或内存可直接定位到曲线。手机上四张卡片分为两行，右侧菜单可随时切换页面。
 
 | 日间 · 展开与收起 | 夜间 · 展开与收起 |
 | :---: | :---: |
@@ -36,7 +36,7 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 
 ![各端口连接状态、终端地址和上下游拓扑](docs/network-day.png)
 
-选中网口、策略、筛选项或导航项时，控件以柔和彩色底和呼吸灯显示当前选择。网口灯的颜色对应链路速率。
+点选一个网口，终端列表就只显示这个端口下的设备。网口灯的颜色对应链路速率，轻微的明暗变化提示连接状态。
 
 ![在 2.5 Gbps 和 1 Gbps 网口之间切换](docs/port-selection.gif)
 
@@ -47,6 +47,18 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 ![OpenClash 演示，含虚构节点、IPv6 TCP 状态、延迟、订阅用量与示例日志](docs/openclash-night.png)
 
 <sub>图中的节点、订阅、地址、测速和日志均为演示数据。[查看日间控制台](docs/openclash-day.png)</sub>
+
+### 游戏模式 · 临时让整台路由器直连
+
+在 OpenClash 控制台右侧切换「游戏模式」，或在顶部 OpenClash 卡片上右键、长按，打开快捷菜单。开关只在具备相应权限的设备上可用。
+
+<div align="center">
+<img src="docs/game-mode.gif" width="334" alt="离线演示从规则和 TUN 切到直连、关闭接管，再恢复原模式">
+</div>
+
+开启后，路由器调用原生 OpenClash 停止服务，检查代理规则、默认路由和本地 DNS。面板显示「直连」与「关闭」，暂时锁住冲突选项。退出时恢复此前的策略、UDP 和接管设置，再回读运行状态。原本关闭的核心保持关闭。
+
+**这会影响该路由器下的所有终端。** 现有代理连接可能中断，建议在进入游戏前切换。保留路由、NAT 和防火墙。游戏模式是实验功能，已模拟验证双向切换和失败回退，实际时延与丢包改善尚未实测。[工作方式与恢复步骤](docs/install.md#游戏模式)
 
 ### 完整仪表盘 · 从页头到页尾
 
@@ -79,10 +91,12 @@ CPU、内存、存储和 OpenClash 各自沿原列收起。图标让出空间，
 
 | `uname -m` | 下载 |
 | --- | --- |
-| `aarch64` 或 `arm64` | [ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.1.0/MashiroWrt-linux-arm64.tar.gz) |
-| `x86_64` | [AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.1.0/MashiroWrt-linux-amd64.tar.gz) |
+| `aarch64` 或 `arm64` | [ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-arm64.tar.gz) |
+| `x86_64` | [AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-amd64.tar.gz) |
 
 安装后，登录 LuCI 并打开 `/cgi-bin/luci/admin/status/glass`。侧栏的「全部 LuCI 功能」通往原生界面。
+
+从 1.1 升级到 1.2 时，请按[安装指南](docs/install.md)第 2、3 节操作，同时更新 RPC 权限和后端。只替换界面文件不会安装游戏模式。
 
 ## 一次采样，多处查看
 
@@ -123,6 +137,15 @@ python3 tools/build.py all
 | [loopback](loopback/) | 可选 Windows 回环入口，支持 WebSocket 升级 |
 | [tools](tools/) | 构建、扩展适配、着色器编译及演示渲染工具 |
 
-在 Linux 上可分别进入 `measure/` 和 `subguard/` 执行 `go test ./...`。生成界面预览使用 `python3 -m pip install playwright pillow`、`python3 -m playwright install chromium` 和 `python3 tools/render_demo.py`。
+在 Linux 上可分别进入 `measure/` 和 `subguard/` 执行 `go test ./...`。生成预览需要 Playwright 和 Pillow。可指定环境变量 `CHROME_PATH` 使用已安装的 Chrome。
+
+```sh
+python3 -m pip install playwright pillow
+python3 -m playwright install chromium
+python3 tools/preview.py
+python3 tools/render_demo.py
+```
+
+`preview.py` 在仓库上一级生成可离线使用的 HTML，`render_demo.py` 在 `docs/` 中更新截图和动图。两者使用同一份演示数据。
 
 本项目采用 [GPL-3.0](LICENSE)。字体及第三方组件说明见 [NOTICE](NOTICE.md)。

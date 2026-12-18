@@ -87,7 +87,8 @@ vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2
 @@ART@@
 @@SKY@@
 @@LAYERS@@
-void main(){pixel=vec4(forest(uv).rgb,1.);}
+@@CANOPY@@
+void main(){pixel=canopyPixel(forest(uv));}
 //@@ blur
 #version 300 es
 precision highp float;
@@ -115,7 +116,8 @@ vec4 blurA(vec2 p){return texture(levelA,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2
 vec4 blurB(vec2 p){return texture(levelB,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
 vec4 blurC(vec2 p){return texture(levelC,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
 vec4 blurD(vec2 p){return texture(levelD,clamp(vec2(p.x,1.-p.y),vec2(.0005),vec2(.9995)));}
-void main(){pixel=vec4(sharpAt(uv).rgb,1.);}
+@@CANOPY@@
+void main(){pixel=canopyPixel(sharpAt(uv));}
 //@@ panel-vs
 #version 300 es
 precision highp float;

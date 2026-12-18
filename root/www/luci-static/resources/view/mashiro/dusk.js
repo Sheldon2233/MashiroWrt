@@ -78,11 +78,18 @@ function alertText(message) {ui.addNotification(null,el('p','',message),'warning
 return view.extend({
     handleSave:null,handleSaveApply:null,handleReset:null,
     load:function() {
+        // Let the two fonts used on the first screen arrive alongside the
+        // dashboard data. The extended character set stays demand-loaded.
+        if(document.fonts){
+            document.fonts.load('600 14px Inter','0123456789').catch(()=>{});
+            document.fonts.load('500 14px "Mashiro Interface Han"','内存').catch(()=>{});
+        }
         return Promise.all([sample(),readSettings(),Promise.all(['wireless','system','dhcp','openclash'].map(c=>canWrite('uci',c,'write'))),
-            canWrite('ubus','mashiro.measure','start_wan'),canWrite('ubus','mashiro.measure','start_nodes')]);
+            canWrite('ubus','mashiro.measure','start_wan'),canWrite('ubus','mashiro.measure','start_nodes'),
+            canWrite('ubus','mashiro.game','set_game')]);
     },
     render:function(data){
-        const [initial,settings,grants,wanGranted,probeGranted]=data;
+        const [initial,settings,grants,wanGranted,probeGranted,gameGranted]=data;
         const allowed={wireless:grants[0],system:grants[1],dhcp:grants[2],openclash:grants[3]};
         let preferences={interval:'3',warn:'80',ocWarn:'128',still:'0'};
         try {
@@ -107,18 +114,17 @@ return view.extend({
         function listen(target,event,fn,opts) {
             target.addEventListener(event,fn,opts);cleanups.push(()=>target.removeEventListener(event,fn,opts));
         }
-        const toolbar=el('div','mg-toolbar mg-ref'), heading=el('h1','','网络总览');
-        const wanBadge=chip('WAN','mint'),runtime=el('span','mg-uptime');
-        const masthead=el('div','mg-intro',[
-            el('div','mg-intro-title',[heading,wanBadge]),
-            el('div','mg-context',[kit.icon('clock'),runtime])
-        ]);
+        root.setAttribute('role','region');
         function utility(label,art,action){
             const b=button(art,'mg-utility',action);
             b.setAttribute('aria-label',label);b.title=label;
             return b;
         }
-        const refresh=utility('刷新状态',kit.refreshIcon(),refreshNow);
+        const refresh=utility('刷新状态',kit.refreshIcon(),()=>{
+            const frame=workspace.querySelector('iframe');
+            if(frame)frame.contentWindow.location.reload();
+            else refreshNow();
+        });
         refresh.classList.add('mg-refresh');
         const full=utility('全屏显示',kit.icon('expand'),async()=>{
             try{
@@ -133,13 +139,17 @@ return view.extend({
             full.title=expanded?'退出全屏':'全屏显示';
             full.setAttribute('aria-label',full.title);
         });
-        const hostHeader=document.querySelector('.main-right > header .flex1');
-        const nativeHeader=hostHeader?.closest('header'),nativeActions=nativeHeader?.querySelector('.header-actions');
-        const originalActionsParent=nativeActions?.parentNode, toolsDock=el('div','mg-tools',[nativeActions,refresh,full]);
+        const nativeHeader=document.querySelector('.main-right > header');
+        const appearance=skin.appearanceMenu(nativeHeader?.querySelector('#argon-appearance'));
+        cleanups.push(appearance.dispose);
+        const toolsDock=el('div','mg-floating-tools',[appearance.button,refresh,full]);
+        toolsDock.setAttribute('role','group');
+        toolsDock.setAttribute('aria-label','外观与页面工具');
         const drawer=utility('打开导航',kit.icon('menu'),()=>nativeHeader?.querySelector('.showSide')?.click());
         drawer.classList.add('mg-drawer');
-        toolbar.append(drawer,masthead,toolsDock);
-        root.prepend(toolbar);
+        drawer.setAttribute('aria-controls','mainmenu');
+        toolsDock.append(drawer,appearance.menu);
+        document.body.append(toolsDock);
         document.body.classList.add('mg-hub');
         document.documentElement.classList.toggle('mg-still',preferences.still==='1');
         const sidebar=skin.nav({el,link,chip,button,health:()=>+preferences.warn,show:k=>{
@@ -149,7 +159,13 @@ return view.extend({
             const native=document.querySelector('.main-left.active');if(native&&innerWidth<=768)document.querySelector('header .showSide')?.click();
         }});
         const nav=document.querySelector('#mainmenu .mg-refnav');
-        cleanups.push(skin.appearanceMenu(nativeActions));
+        // Preserve LuCI's unsaved-change actions even with the native header hidden.
+        const indicators=nativeHeader?.querySelector('#indicators');
+        const previousParent=indicators?.parentElement;
+        if(nav && indicators){
+            nav.insertBefore(indicators,nav.querySelector('.sidebar-footer'));
+            cleanups.push(()=>previousParent.prepend(indicators));
+        }
         const stage=el('div','mg-screen'),belowCards=el('div','mg-grid mg-below-cards',stage);front.append(belowCards);
         const metricRow=el('div','mg-grid mg-metrics'), metrics={};
         const cardSpecs=[['cpu','CPU','cpu','info'],['ram','内存','memory','pos'],['disk','存储','disk','violet'],['clash','OpenClash','bolt','warn']];
@@ -159,7 +175,44 @@ return view.extend({
             d.classList.add('mg-metric');d.dataset.metric=key;d.style.setProperty('--tone','var(--mw-'+color+')');
             d.tabIndex=0;d.setAttribute('role','button');
             d.setAttribute('aria-label',key==='disk'?'查看 eMMC 各分区容量与比例':key==='clash'?'打开 OpenClash 控制台':'查看'+label+'趋势');
-            d.addEventListener('click',()=>chooseMode(key));
+            let longPress=false;
+            d.addEventListener('click',event=>{
+                if(longPress && event.detail){
+                    // Touch release can light-dismiss an auto popover immediately
+                    // before dispatching the synthetic click on its trigger.
+                    longPress=false;
+                    event.preventDefault();
+                    proxy.quickModes(d);
+                    return;
+                }
+                if(key==='clash' && (event.shiftKey||event.target.closest('.mw-card-sub')) && proxy.quickModes(d))return;
+                chooseMode(key);
+            });
+            if(key==='clash'){
+                d.title='点击模式文字、右键或长按快速切换 · 点击卡片进入控制台';
+                d.setAttribute('aria-description','按向下键快速切换策略与接管方式');
+                let holdTimer=0;
+                const cancelHold=()=>clearTimeout(holdTimer);
+                d.addEventListener('pointerdown',event=>{
+                    cancelHold();
+                    longPress=false;
+                    if(event.isPrimary && event.pointerType==='touch'){
+                        holdTimer=setTimeout(()=>{longPress=proxy.quickModes(d);},460);
+                    }
+                });
+                for(const type of ['pointerup','pointerleave','pointercancel'])d.addEventListener(type,cancelHold);
+                cleanups.push(cancelHold);
+                d.addEventListener('contextmenu',event=>{
+                    cancelHold();
+                    if(proxy.quickModes(d)){
+                        event.preventDefault();
+                        longPress=true;
+                    }
+                });
+                d.addEventListener('keydown',event=>{
+                    if(event.key==='ArrowDown'&&proxy.quickModes(d))event.preventDefault();
+                });
+            }
             d.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseMode(key);}});
             const value=el('strong','mw-card-value mg-value'),unit=el('small','',key==='clash'?'':'%'),text=el('span','','—');
             value.append(text,unit);
@@ -179,7 +232,30 @@ return view.extend({
         const termName=el('span'),resetLabel=el('span','mg-reset');
         const termInfo=el('div','mg-plan-term',[termName,resetLabel]);termInfo.hidden=true;cardQuota.root.append(termInfo);
         proxyName.dataset.kind='text';proxyFoot.prepend(cardQuota.root);metrics.clash.d.querySelector('.mg-value-row').replaceChildren(proxyName);
+        let gameMode=null;
+        const gameLock=()=>gameMode ? !!gameMode.owned||['on','entering','leaving'].includes(gameMode.state) :
+            ['entering','on','leaving'].includes(live.gamePhase);
+        const ocRoute=k=>['clash','ocSub','ocFiles','ocSettings'].includes(k);
         function proxySummary(v){const mode=({rule:'规则',global:'全局',direct:'直连'})[(v.policy||'').toLowerCase()]||'—';
+            const wasLocked=gameLock();
+            gameMode=v.game;
+            if(gameLock()&&ocRoute(frameRoute)&&destination==='app')location.hash='nodes';
+            if(wasLocked!==gameLock()&&settingsTab&&!prefs.querySelector('.dock-actions button:last-child:enabled'))renderPrefs();
+            if(gameMode?.state==='entering'||gameMode?.state==='leaving'){
+                assign(proxyName,gameMode.state==='entering'?'切换直连…':'恢复代理…');
+                proxyName.title=proxyName.textContent;
+                assign(metrics.clash.sub,'等待路由器确认');
+                kit.setChip(metrics.clash.tag,'切换中','neutral');
+                return;
+            }
+            const direct=gameMode?.state==='on'&&!v.online;
+            if(direct){
+                assign(proxyName,'游戏直连');proxyName.title='OpenClash 已停止 · 全部 LAN 口';
+                assign(metrics.clash.sub,'直连 · 接管关闭');
+                kit.setChip(metrics.clash.tag,'游戏模式','pos');
+                assign(metrics.clash.foot,'TCP / UDP · '+(gameMode.hnat?'硬件加速已开':'原生转发'));
+                return;
+            }
             const tun=v.run_mode?.endsWith('-mix')?'混合':v.run_mode?.endsWith('-tun')?'TUN':'常规';
             assign(proxyName,v.online?(v.leaf||'动态选路'):'核心未运行');proxyName.title=(v.scope||'当前节点')+' · '+(v.leaf||'—');
             assign(metrics.clash.sub,mode+' · '+tun);
@@ -214,7 +290,10 @@ return view.extend({
         const scrollPane=document.querySelector('.main-right'),shell=scrollPane?.closest('.main');
         listen(scrollPane,'scroll',kit.markScroll,{passive:true});
         const metricMotion=skin.metricMorph(metricRow,wireless,scrollPane);
-        const proxy=proxyDesk.panel({el,button,chip,card,link,allowed:allowed.openclash,probeAllowed:probeGranted,notify:alertText,onSummary:proxySummary});
+        const proxy=proxyDesk.panel({el,button,chip,card,link,allowed:allowed.openclash,probeAllowed:probeGranted,
+            gameSupported:initial.gamePhase!=null,gameGranted,refreshSnapshot:refreshNow,notify:alertText,onSummary:proxySummary});
+        listen(scrollPane,'scroll',proxy.closeModes,{passive:true});
+        listen(window,'resize',proxy.closeModes);
         proxy.box.id='mg-proxy';
         const radioProxy=el('div','mg-grid mg-radio-proxy',[wireless,proxy.box]);stage.append(radioProxy);
         const storage=card('存储空间',chip('容量','violet'),{icon:'disk',tone:'violet'}), volumes=el('div','mg-volumes'), drives={};
@@ -223,6 +302,28 @@ return view.extend({
             volumes.append(vol);drives[k]={fill,info};
         }
         storage.append(volumes,diskView.detail);
+        // Keep the first layout to the dashboard and visible charts. Reserve
+        // space for lower panels until the first paint, including on reload.
+        if((!location.hash || location.hash==='#overview') && innerHeight<1200){
+            const deferred=[internet.box,linkRow,proxy.box];
+            for(const section of deferred)section.classList.add('mg-first-paint');
+            let paintFrame=0;
+            function mountNext(){
+                if(disposed)return;
+                deferred.shift()?.classList.remove('mg-first-paint');
+                if(deferred.length)paintFrame=requestAnimationFrame(mountNext);
+            }
+            function finishMount(){
+                cancelAnimationFrame(paintFrame);
+                for(const section of deferred)section.classList.remove('mg-first-paint');
+                deferred.length=0;
+            }
+            paintFrame=requestAnimationFrame(()=>{
+                if(deferred.length)paintFrame=requestAnimationFrame(mountNext);
+            });
+            listen(scrollPane,'scroll',finishMount,{once:true,passive:true});
+            cleanups.push(finishMount);
+        }
         const extra=el('details','mg-glass mg-detail'),more=el('summary','','设备详情、接口与存储');
         extra.append(more,el('div','mg-extra',[boardCard,networkCard,storage]));belowCards.append(extra);
         const baseline=el('details','mg-glass mg-detail'), summary=el('summary','','初始状态对照');
@@ -293,6 +394,7 @@ return view.extend({
             charts.focus('resources');
         }
         function showSample(s) {
+            proxy.syncGame(s.gamePhase);
             if(point&&s.boot===live.boot&&s.epoch===live.epoch&&s.monotime===live.monotime){
                 updatePanels();return;
             }
@@ -334,8 +436,11 @@ return view.extend({
             m.clash.value.classList.add('mg-word');assign(m.clash.text,s.clash.running?'运行中':'未运行');
             kit.setChip(m.clash.tag,s.clash.running?(point.ocMem>=+preferences.ocWarn?'RSS 偏高':'运行中'):s.clash.installed?'已停止':'待装内核',s.clash.running?(point.ocMem>=+preferences.ocWarn?'warn':'pos'):'neutral',true);
             assign(m.clash.foot,s.clash.running?'RSS '+size(s.clash.rss)+' · CPU '+pct(point.ocCpu)+' · '+s.clash.threads+' 线程':'核心 RSS —　CPU —');
-            topo.update(s,intervalOf(s));sidebar.update(s,point.ram??0);
-            assign(runtime,'已运行 '+duration(s.uptime));
+            if(!s.clash.running&&gameMode?.state==='on'){
+                kit.setChip(m.clash.tag,'游戏模式','pos');
+                assign(m.clash.foot,'TCP / UDP · '+(gameMode.hnat?'硬件加速已开':'原生转发'));
+            }
+            topo.update(s,intervalOf(s));sidebar.update(s,point.ram??0,gameMode?.state||s.gamePhase);
             charts.update(s,history);
             updatePanels(!!coreChanged);
             ramView.meter.style.setProperty('--mg-threshold',preferences.warn+'%');
@@ -345,7 +450,6 @@ return view.extend({
                 const v=s.networks[k];assign(n.v,[v.ip||'暂无 IPv4',v.device||'—',(v.proto||'—').toUpperCase(),k==='wan'&&v.gateway?'上游 '+v.gateway:null].filter(Boolean).join(' · '));
                 assign(n.state,v.up?'已连接':'未连接');
             }
-            kit.setChip(wanBadge,s.networks.wan.up?'WAN 已连接':'WAN 未连接',s.networks.wan.up?'pos':'neutral',true);
             syncRadios();
             for(const [k,n] of Object.entries(drives)){
                 const v=s.volumes[k];setFill(n.fill,percent(v?.used,v?.size));assign(n.info,!v?'未挂载':k==='/rom'?size(v.size)+' · 只读':size(v.available)+' 可用 / '+size(v.size));
@@ -355,7 +459,13 @@ return view.extend({
         }
         function schedule(delay=5000){
             clearTimeout(timer);timer=0;
-            if(!document.hidden && !disposed && !settingsTab && destination!=='app')timer=setTimeout(refreshNow,delay);
+            if(document.hidden || disposed || settingsTab || destination==='app')return;
+            timer=setTimeout(()=>{
+                // A single short grace period gives a wheel gesture its next paint.
+                const wait=kit.quietDelay();
+                if(wait>0)timer=setTimeout(refreshNow,Math.ceil(wait));
+                else refreshNow();
+            },delay);
         }
         async function refreshNow(){
             if(disposed||running||document.hidden)return;
@@ -375,20 +485,56 @@ return view.extend({
             finally{running=false;refresh.disabled=false;if(!disposed)schedule(Math.min(30000,intervalOf(live)*1000*Math.max(1,failures)));}
         }
         let destination='overview',frameRoute='',loadMark=0;
-        let portsNear=false,wanNear=false;
+        let portsNear=false,wanNear=false,wanConnected=false;
+        const startedAt=performance.now();
+        const deferredPanels=new Map();
+        function whenVisible(name,initialDelay,needsUpdate,paint){
+            if(deferredPanels.has(name))return;
+            const queuedAt=performance.now();
+            function run(){
+                deferredPanels.delete(name);
+                if(disposed||document.hidden||destination!=='overview'||!needsUpdate())return;
+                const wait=kit.quietDelay();
+                if(wait>0 && performance.now()-queuedAt<600){
+                    deferredPanels.set(name,setTimeout(run,Math.ceil(wait)+10));
+                    return;
+                }
+                paint();
+            }
+            const wait=Math.max(0,initialDelay-(queuedAt-startedAt));
+            deferredPanels.set(name,setTimeout(run,wait));
+        }
+        function requestPorts(){
+            whenVisible('ports',620,()=>portsNear,()=>ports.update(false));
+        }
+        function requestWan(){
+            whenVisible('wan',520,()=>wanNear&&!wanConnected,()=>{
+                internet.connect();
+                wanConnected=true;
+            });
+        }
+        function suspendWan(){
+            internet.suspend();
+            wanConnected=false;
+        }
+        cleanups.push(()=>{
+            for(const job of deferredPanels.values())clearTimeout(job);
+            deferredPanels.clear();
+        });
         function updatePanels(force=false){
             if(destination!=='overview'||document.hidden)return;
-            if(portsNear)ports.update(false);
-            proxy.update(force);
+            if(portsNear)requestPorts();
+            if(force)proxy.update(true);
+            else whenVisible('summary',900,()=>true,()=>proxy.update(false));
         }
         const sections=new IntersectionObserver(entries=>{
             for(const e of entries){
                 if(e.target===linkRow){
                     portsNear=e.isIntersecting;
-                    if(portsNear&&destination==='overview'&&!document.hidden)ports.update(false);
+                    if(portsNear&&destination==='overview'&&!document.hidden)requestPorts();
                 }else{
                     wanNear=e.isIntersecting;
-                    if(wanNear&&destination==='overview')internet.connect();else internet.suspend();
+                    if(wanNear&&destination==='overview')requestWan();else suspendWan();
                 }
             }
         },{rootMargin:'120px 0px'});
@@ -438,10 +584,14 @@ return view.extend({
             style.setProperty('--mg-scene-position',(view.left+(view.width-w)/2-pane.left-frame.clientLeft)+'px '+(view.top+(view.height-h)/2-pane.top-frame.clientTop)+'px');
         }
         function changeTab(){
+            proxy.closeModes();
             releaseJump();
             kit.closeSelect(document);
             gutterFraction=0;
             const key=location.hash.slice(1)||'overview', app=key==='openclash'?'clash':key.startsWith('app/')?key.slice(4):null;
+            if(ocRoute(app)&&(gameLock()||proxy.gameHeld())){
+                location.hash='nodes';return;
+            }
             const embedded=!!app && Object.prototype.hasOwnProperty.call(routes,app);
             // The iframe needs forwarding from the surrounding gutter. The ordinary
             // dashboard and settings can scroll entirely on the compositor.
@@ -456,13 +606,14 @@ return view.extend({
             }
             front.hidden=!home;prefs.hidden=!settingsTab;workspace.hidden=home||settingsTab;
             metricMotion.enable(home);
-            if(home){if(wanNear)internet.connect();proxy.resume();}else internet.suspend();
+            if(home){if(wanNear)requestWan();proxy.resume();}else suspendWan();
             document.body.classList.toggle('mg-compact-view',compact);
             const titles={network:'网络接口',wifi:'无线网络',firewall:'防火墙与 NAT',logs:'系统日志',
                 dhcp:'DHCP 与 DNS',clash:'OpenClash',ocSub:'订阅管理',ocSettings:'核心设置',ocLog:'运行日志',ocFiles:'配置文件'};
-            assign(heading,embedded?(titles[app]||'系统管理'):settingsTab?'常用配置':destination==='storage'?'内存与存储':'网络总览');
+            root.setAttribute('aria-label',embedded?(titles[app]||'系统管理'):settingsTab?'常用配置':destination==='storage'?'内存与存储':'网络总览');
             root.dataset.page=destination;
-            refresh.hidden=embedded;
+            refresh.title=embedded?'刷新当前管理页':'刷新状态';
+            refresh.setAttribute('aria-label',refresh.title);
             const navKey=embedded?({network:'network',wifi:'wifi',firewall:'firewall',logs:'logs',dhcp:'network',clash:'clash',ocSub:'clash',ocSettings:'clash',ocLog:'clash',ocFiles:'clash',overview:'overview',theme:'settings',system:'settings'})[app]||'network':({settings:'settings',storage:'memory',overview:'overview'})[destination];
             sidebar.select(home&&['speed','topology','nodes'].includes(key)?(key==='nodes'?'clash':key):navKey);
             if(embedded){
@@ -485,7 +636,7 @@ return view.extend({
                 if(destination==='storage')workspace.replaceChildren(storage,boardCard);
                 else workspace.replaceChildren();
             }
-            const right=document.querySelector('.main-right');if(right)right.scrollTop=0;
+            if(root.isConnected)scrollPane.scrollTop=0;
             const anchor={wireless,nodes:proxy.box,speed:internet.box,topology:linkRow}[key];
             if(home&&anchor)requestAnimationFrame(()=>{
                 if(!disposed&&location.hash==='#'+key&&anchor.isConnected){
@@ -537,6 +688,9 @@ return view.extend({
         }
 async function applyAll(items) {
             if(editing || !items.length)return false;
+            if(items.some(i=>i.group==='openclash')&&(gameLock()||proxy.gameHeld())){
+                alertText('请先退出游戏模式，再修改 OpenClash。');return false;
+            }
             if(items.some(x=>!allowed[x.group])){alertText('当前账号没有对应配置的写入权限。');return false;}
             if(items.some(x=>x.mark==='radio' && x.value==='1')){
                 const confirmed=await new Promise(resolve=>{
@@ -578,23 +732,22 @@ async function applyAll(items) {
             }finally{editing=false;syncRadios();}
         }
         function renderPrefs(){
-            prefs.replaceChildren(skin.config({el,chip,button,link,card,field,live,cfg,allowed,preferences,savePrefs,apply:applyAll,back:()=>{location.hash='overview';},size,alertText}));
+            prefs.replaceChildren(skin.config({el,chip,button,link,card,field,live,cfg,allowed,gaming:gameLock()||proxy.gameHeld(),preferences,savePrefs,apply:applyAll,back:()=>{location.hash='overview';},size,alertText}));
         }
 
         function teardown(){
             kit.closeSelect(document);
             if(disposed)return;disposed=true;clearTimeout(timer);cancelAnimationFrame(frame);observer?.disconnect();sections.disconnect();metricMotion.dispose();topo.destroy();
-            for(const fn of cleanups)fn();proxy.dispose();internet.dispose();ports.dispose();if(nativeActions&&originalActionsParent)originalActionsParent.append(nativeActions);sidebar.remove();charts.dispose();toolbar.remove();document.body.classList.remove('mg-hub','mg-compact-view');history=[];
+            for(const fn of cleanups)fn();
+            proxy.dispose();internet.dispose();ports.dispose();sidebar.remove();charts.dispose();
+            toolsDock.remove();document.body.classList.remove('mg-hub','mg-compact-view');history=[];
         }
         const screenFit=()=>{
             fitFrameWallpaper();
-            const right=document.querySelector('.main-right'),head=right?.querySelector(':scope > header');if(!head)return;
-            const chrome=head.offsetHeight+parseFloat(getComputedStyle(head).marginBottom||'0');
-            root.style.setProperty('--mg-screen-height',Math.max(650,Math.floor(right.clientHeight-chrome-2))+'px');queueChart();
+            queueChart();
         };
         const observer=typeof ResizeObserver==='function'?new ResizeObserver(screenFit):null;
         observer?.observe(charts.canvas);
-        if(hostHeader)observer?.observe(hostHeader.closest('header'));
         screenFit();
         listen(window,'resize',screenFit,{passive:true});listen(window,'hashchange',changeTab);
         if(nav)listen(nav,'click',e=>{
@@ -603,11 +756,19 @@ async function applyAll(items) {
             if(f?.contentDocument&&f.contentWindow.location.pathname!==url)f.src=url;
             if(innerWidth<=768&&nav.closest('.main-left')?.classList.contains('active'))nativeHeader?.querySelector('.showSide')?.click();
         });
-        listen(document,'visibilitychange',()=>{clearTimeout(timer);if(!document.hidden && !settingsTab && destination!=='app')refreshNow();});
+        listen(document,'visibilitychange',()=>{
+            clearTimeout(timer);
+            if(document.hidden || settingsTab || destination==='app')return;
+            if(wanNear && destination==='overview')requestWan();
+            refreshNow();
+        });
         listen(window,'pagehide',e=>{clearTimeout(timer);if(!e.persisted)teardown();});
         listen(window,'pageshow',e=>{if(e.persisted&&!settingsTab)refreshNow();});
         const themeObserver = new MutationObserver(()=>{fitFrameWallpaper();queueChart(true);});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-argon-mode']});
         cleanups.push(()=>themeObserver.disconnect());
+        listen(matchMedia('(prefers-color-scheme: dark)'),'change',()=>{
+            if(document.documentElement.dataset.argonMode==='normal')queueChart(true);
+        });
         changeTab();showSample(initial);return root;
     }
 });

@@ -60,7 +60,7 @@ async () => {
         archive:{status:'正常',last:epoch}
     };
     window.demoSample=sample;
-    if(interactive)sample.model='ImmortalWrt · 1.1 离线预览';
+    if(interactive)sample.model='ImmortalWrt · 1.2 离线预览';
     const ports=[
         ['WAN',2500,'Gateway','198.51.100.1'],['LAN1',2500,'Studio PC','192.0.2.10'],
         ['LAN2',1000,'Raspberry Pi','192.0.2.20'],['LAN3',100,'Lab NAS','192.0.2.30'],['LAN4',0]
@@ -117,7 +117,16 @@ async () => {
     const previewSettings={system:replies.settings.system,lan:replies.settings.dhcp,config:replies.settings.oc};
     sample.radios.forEach(r=>{previewSettings[r.id]=r;r.aps.forEach(a=>{previewSettings[a.id]=a;});});
     const aliases={leasetime:'lease',log_level:'log'};
+    let gaming=false;
+    state.udp4=true;state.udp6=true;sample.gamePhase='off';
     function reply(method,arg,b,c,d){
+        if(method==='set_game'){
+            gaming=arg===true;
+            sample.gamePhase=gaming?'on':'off';
+            state.online=sample.clash.running=!gaming;
+            return {state:gaming?'entering':'leaving',owned:true};
+        }
+        if(method==='game_status')return {state:gaming?'on':'off',owned:gaming,hnat:true,v6:true,priority:gaming};
         if(interactive&&method==='snapshot'){
             const offset=3*Math.floor((Date.now()-stamp)/3000);
             if(offset>sample.epoch-epoch){

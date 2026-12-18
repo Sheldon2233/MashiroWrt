@@ -1,0 +1,8 @@
+#!/bin/sh
+# Recreate only the optional priority hints after boot. Never toggle OpenClash.
+case "$ACTION:$INTERFACE" in
+    ifup:wan|ifup:wan6|ifup:lan)
+        if [ -s /etc/mashiro-glass/game.state ] && [ -x /usr/libexec/rpcd/mashiro.game ]; then
+            /usr/libexec/rpcd/mashiro.game rearm >/dev/null 2>&1 || :
+        fi;;
+esac

@@ -30,9 +30,17 @@ fn sceneSize()->vec2f{return vec2f(textureDimensions(scene));}
 @fragment fn farUnder(v:Vertex)->@location(0) vec4f{return vec4f(sharpAt(v.uv).rgb,1.0);}
 @fragment fn nearUnder(v:Vertex)->@location(0) vec4f{return vec4f(rearLayers(v.uv).rgb,1.0);}
 @fragment fn assemble(v:Vertex)->@location(0) vec4f{return forest(v.uv);}
-@fragment fn animateRear(v:Vertex)->@location(0) vec4f{return vec4f(forest(v.uv).rgb,1.0);}
+// Optical depth stays intact in the blur pyramid. Only the final live
+// surface opens up to the moving night sky behind it (leaves <= .98).
+override openSky: bool = false;
+fn canopyPixel(c:vec4f) -> vec4f {
+ if(!openSky || state.motion.w<0.5){return vec4f(c.rgb,1.0);}
+ let coverage:f32=1.0-smoothstep(0.981,0.995,c.a);
+ return vec4f(c.rgb*coverage,coverage);
+}
+@fragment fn animateRear(v:Vertex)->@location(0) vec4f{return canopyPixel(forest(v.uv));}
 @fragment fn ds(v:Vertex)->@location(0) vec4f{return downsample(v.uv);}
-@fragment fn raw(v:Vertex)->@location(0) vec4f{return vec4f(sharpAt(v.uv).rgb,1.0);}
+@fragment fn raw(v:Vertex)->@location(0) vec4f{return canopyPixel(sharpAt(v.uv));}
 @vertex fn panelVS(@builtin(vertex_index) i:u32,@location(0) box:vec4f,@location(1) sceneBox:vec4f,@location(2) localBox:vec4f,@location(3) shape:vec4f)->PanelOut {
  let q=vec2f(f32(i&1u),f32((i>>1u)&1u));let xy=box.xy+q*box.zw;var o:PanelOut;
  o.position=vec4f(xy.x*2.0-1.0,1.0-xy.y*2.0,0.0,1.0);o.screen=sceneBox.xy+q*sceneBox.zw;o.local=localBox.xy+q*localBox.zw;o.shape=shape;return o;
