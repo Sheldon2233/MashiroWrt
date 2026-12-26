@@ -120,10 +120,13 @@ function config({el,chip,button,link,card,field,live,cfg,allowed,gaming,preferen
         threshold('核心 RSS 提醒水位','ocWarn',64,512,16,' MiB'));
     }
     const wifi=section('无线 Wi-Fi 快速配置','双频控制','sky',kit.icon(4),'info');
-    for(const r of [...live.radios].sort((a,b)=>b.band.localeCompare(a.band))){
+    wifi.classList.add('cfg-bands');
+    for(const r of [...live.radios].sort((a,b)=>a.band.localeCompare(b.band))){
+        const band=el('div','cfg-band');
+        wifi.append(band);
         const bandName=({'2g':'2.4 GHz','5g':'5 GHz','6g':'6 GHz'})[r.band]||r.band;
-        for(const ap of r.aps)wifi.append(el('div','cfg-row-2col',[input(bandName+' SSID 名称',ap.ssid,'wireless',ap.id,'ssid',null,v=>v && !/[\u0000-\u001f\u007f]/.test(v) && new TextEncoder().encode(v).length<=32 || 'SSID 需要 1–32 个 UTF-8 字节。'),readonly('信道',r.channel==='auto'?'自动':r.channel)]));
-        wifi.append(toggleLine('启用 '+bandName+' 无线','关闭将断开此频段的无线终端',r.enabled,r.band==='5g'?'sakura':'sky','wireless',r.id,'disabled','0','1','radio'));
+        for(const ap of r.aps)band.append(el('div','cfg-row-2col',[input(bandName+' SSID 名称',ap.ssid,'wireless',ap.id,'ssid',null,v=>v && !/[\u0000-\u001f\u007f]/.test(v) && new TextEncoder().encode(v).length<=32 || 'SSID 需要 1–32 个 UTF-8 字节。'),readonly('信道',r.channel==='auto'?'自动':r.channel)]));
+        band.prepend(toggleLine('启用 '+bandName+' 无线','关闭将断开此频段的无线终端',r.enabled,r.band==='5g'?'sakura':'sky','wireless',r.id,'disabled','0','1','radio'));
     }
     const memory=section('全局 RAM 与采样保护','内存水位','mint','memory','pos');
     memory.append(el('div','cfg-row-2col',[readonly('当前可用内存',size(live.ram.available)),readonly('系统交换空间',live.ram.swapTotal?size(live.ram.swapTotal):'未启用')]));
@@ -434,7 +437,8 @@ function metricMorph(row, wireless, pane) {
         // A phone's radios wrap to multiple lines. Keep the folded pair of
         // rows short enough for the content underneath to remain usable.
         const h=rows.length>1?Math.min(66,reference.height):reference.height;
-        compactBlock=rows.length*h+(rows.length-1)*16;
+        const rowGap=parseFloat(getComputedStyle(row).getPropertyValue('--tile-gap'))||16;
+        compactBlock=rows.length*h+(rows.length-1)*rowGap;
         travel=Math.max(112,Math.min(420,fullHeight-compactBlock+38));
         paneTop=pane.getBoundingClientRect().top;paneWidth=pane.clientWidth;
         fitViewport(pane.clientHeight);
@@ -443,7 +447,7 @@ function metricMorph(row, wireless, pane) {
         row.parentElement.style.setProperty('--fold-flow-height',px(fullHeight));
         for(const {card,rect,boxes} of snapshots){
             const line=rows.indexOf(Math.round(rect.top))+1;
-            const relativeY=rect.top-snapshots[0].rect.top,shift=(line-1)*(h+16)-relativeY;
+            const relativeY=rect.top-snapshots[0].rect.top,shift=(line-1)*(h+rowGap)-relativeY;
             measured.set(card,{x:rect.x,y:relativeY,w:rect.width,h:rect.height,dh:h-rect.height,shift,boxes});
             const inset=Math.min(18,Math.max(12,rect.width*.052));
             const narrow=rect.width<225, iconSize=narrow?21:30, copyX=inset+iconSize+(narrow?6:10);

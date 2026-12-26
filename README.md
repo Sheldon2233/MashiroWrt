@@ -5,7 +5,7 @@
 为 [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) 设计的中文网络仪表盘，基于 [LuCI](https://github.com/openwrt/luci) 和 [Argon](https://github.com/jerrykuku/luci-theme-argon)。同屏查看流量曲线、终端拓扑与 OpenClash 状态。
 
 <p>
-  <a href="https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0"><img src="docs/assets/release.svg" height="36" alt="下载 1.2"></a>&nbsp;
+  <a href="https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.3.0"><img src="docs/assets/release.svg" height="36" alt="下载 1.3"></a>&nbsp;
   <a href="https://sheldon2233.github.io/MashiroWrt/"><img src="docs/assets/preview.svg" height="36" alt="在线体验"></a>&nbsp;
   <a href="docs/install.md"><img src="docs/assets/install.svg" height="36" alt="安装指南"></a>&nbsp;
   <a href="docs/gallery.md"><img src="docs/assets/gallery.svg" height="36" alt="界面图集"></a>&nbsp;
@@ -26,7 +26,9 @@
 
 **[打开在线演示 ↗](https://sheldon2233.github.io/MashiroWrt/)**　无需下载或登录。点击右上角的月亮，看花瓣变成流星。也可以在「设备拓扑」拖动终端，或长按顶部的 OpenClash 卡片试用游戏模式。
 
-演示中的设备、地址、节点、订阅用量和日志均为虚构数据。测速和设置变更只在当前页面模拟，不会连接你的路由器或访问订阅服务。刷新页面即可重置。需要离线使用时，可[下载单文件 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)。
+宽屏下，左侧测速，右侧查看设备拓扑。手机上先显示测速，再显示拓扑。下滚时，四张状态卡会在原位缩小，关键数值始终可见。
+
+演示中的设备、地址、节点、订阅用量和日志均为虚构数据。测速和设置变更只在当前页面模拟，不会连接你的路由器或访问订阅服务。刷新页面即可重置。需要离线使用时，可[下载单文件 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/MashiroWrt-1.3-preview.html)。
 
 ## 下载与安装
 
@@ -34,16 +36,16 @@
 
 这是安装到现有系统上的 LuCI 界面包。请通过 SSH 安装，**不要将压缩包刷入固件分区**。
 
-| 设备架构 | `uname -m` | 版本 1.2.0 |
+| 设备架构 | `uname -m` | 版本 1.3.0 |
 | --- | --- | --- |
-| ARM64 · CLX S20P | `aarch64` 或 `arm64` | [下载 ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-arm64.tar.gz) |
-| AMD64 · 交叉编译 | `x86_64` | [下载 AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-linux-amd64.tar.gz) |
+| ARM64 · CLX S20P | `aarch64` 或 `arm64` | [下载 ARM64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/MashiroWrt-linux-arm64.tar.gz) |
+| AMD64 · 交叉编译 | `x86_64` | [下载 AMD64 安装包](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/MashiroWrt-linux-amd64.tar.gz) |
 
-1. 备份路由器配置，按[安装指南](docs/install.md)核对依赖，并用 [SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/SHA256SUMS) 校验安装包。
+1. 备份路由器配置，按[安装指南](docs/install.md)核对依赖，并用 [SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/SHA256SUMS) 校验安装包。
 2. 解压后运行 `sh install.sh`。从 1.1 升级也请执行完整安装，以同步游戏模式后台和 RPC 权限。
 3. 登录 LuCI，打开 `/cgi-bin/luci/admin/status/glass`。侧栏底部的「全部 LuCI 功能」可返回原生界面。
 
-[版本说明](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0) · [升级与卸载](docs/install.md) · [OpenClash 扩展与 Windows 回环入口](docs/extensions.md)
+[版本说明](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.3.0) · [升级与卸载](docs/install.md) · [OpenClash 扩展与 Windows 回环入口](docs/extensions.md)
 
 ## 在仪表盘上排查网络
 
@@ -72,7 +74,7 @@
 
 ### OpenClash · 按策略组测速
 
-选中策略组后，一键测量组内节点，点击列名按延迟排序。示例中的「云杉」有 16 条线路，13 条通过 IPv6 HTTPS 探测。当前选中的「新加坡 · 晨光 02」延迟为 46 ms。右侧同时显示用量和运行日志。
+选中策略组后，一键测量组内节点，点击列名按延迟排序。示例中的「云杉」有 16 条线路，13 条通过 IPv6 HTTPS 探测。当前选中的「新加坡 · 晨光 02」延迟为 46 ms。节点表下方并排显示订阅用量和运行日志，手机上按顺序展开。
 
 <a href="docs/gallery.md#openclash-控制台">
   <picture>

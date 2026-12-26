@@ -148,15 +148,32 @@ return view.extend({
         const drawer=utility('打开导航',kit.icon('menu'),()=>nativeHeader?.querySelector('.showSide')?.click());
         drawer.classList.add('mg-drawer');
         drawer.setAttribute('aria-controls','mainmenu');
-        toolsDock.append(drawer,appearance.menu);
-        document.body.append(toolsDock);
+        const pageName=el('span','mg-view-label','网络总览');
+        const crumbs=el('div','mg-view-path',[kit.icon('canopy'),el('strong','','MashiroWrt'),pageName]);
+        const uplink=el('span','mg-uplink'),updated=el('span','mg-sample-time');
+        toolsDock.prepend(drawer,crumbs,uplink,updated);
+        toolsDock.append(appearance.menu);
+        const shortcuts=el('nav','mg-mobile-shortcuts');
+        shortcuts.setAttribute('aria-label','常用功能');
+        const targets=[['speed','网络测速','speed'],['topology','设备拓扑','topology'],
+            ['wireless','无线控制',4],['nodes','代理控制','globe']];
+        for(const [key,label,art] of targets){
+            const shortcut=button(null,'mg-shortcut',()=>{
+                if(location.hash==='#'+key)changeTab();
+                else location.hash=key;
+            });
+            shortcut.append(kit.icon(art),el('span','',label));
+            shortcut.dataset.target=key;
+            shortcuts.append(shortcut);
+        }
+        document.body.append(toolsDock,shortcuts);
         document.body.classList.add('mg-hub');
         document.documentElement.classList.toggle('mg-still',preferences.still==='1');
         const sidebar=skin.nav({el,link,chip,button,health:()=>+preferences.warn,show:k=>{
             const target=k==='memory'?'storage':k;
             if(location.hash==='#'+target)changeTab();
             else location.hash=target;
-            const native=document.querySelector('.main-left.active');if(native&&innerWidth<=768)document.querySelector('header .showSide')?.click();
+            const native=document.querySelector('.main-left.active');if(native&&innerWidth<1024)document.querySelector('header .showSide')?.click();
         }});
         const nav=document.querySelector('#mainmenu .mg-refnav');
         // Preserve LuCI's unsaved-change actions even with the native header hidden.
@@ -270,12 +287,12 @@ return view.extend({
         front.insertBefore(metricRow,belowCards);
         const charts=telemetry.charts({el,button,chip,card,notify:alertText});
         stage.append(charts.root);
-        const internet=measurements.internetCard(wanGranted);stage.append(internet.box);
+        const internet=measurements.internetCard(wanGranted);
         const boardCard=card('系统信息',chip(initial.arch?.split('/')[0]||'Linux','sky'),{icon:'cpu',tone:'info'});
         const boardRows=rows(boardCard,[['host','主机名称'],['model','设备型号'],['version','固件版本'],['kernel','内核版本'],['up','运行时间'],['ram','可用内存 / 总量'],['conn','跟踪连接']]);
         const topo=hardware.topology({el,button,card,chip});
         const ports=telemetry.portPanel({el,button,chip,card,onPorts:(rows,p)=>topo.setPorts(rows,p)});ports.box.id='mg-ports';
-        const linkRow=el('div','mg-grid mg-link-row',[ports.box,topo.box]);stage.append(linkRow);
+        const linkRow=el('div','mg-grid mg-link-row',[internet.box,topo.box,ports.box]);stage.append(linkRow);
         const networkCard=card('网络接口状态',link('接口设置 ↗','network','mg-action'),{icon:'port',tone:'pos'}), links=el('div','mg-interfaces'), ifaces={};
         for(const [k,t] of [['wan','WAN'],['lan','LAN']]){
             const v=el('div','mg-caption'), state=chip('—',k==='wan'?'mint':'sky');
@@ -305,7 +322,7 @@ return view.extend({
         // Keep the first layout to the dashboard and visible charts. Reserve
         // space for lower panels until the first paint, including on reload.
         if((!location.hash || location.hash==='#overview') && innerHeight<1200){
-            const deferred=[internet.box,linkRow,proxy.box];
+            const deferred=[linkRow,proxy.box];
             for(const section of deferred)section.classList.add('mg-first-paint');
             let paintFrame=0;
             function mountNext(){
@@ -450,6 +467,10 @@ return view.extend({
                 const v=s.networks[k];assign(n.v,[v.ip||'暂无 IPv4',v.device||'—',(v.proto||'—').toUpperCase(),k==='wan'&&v.gateway?'上游 '+v.gateway:null].filter(Boolean).join(' · '));
                 assign(n.state,v.up?'已连接':'未连接');
             }
+            const wan=s.networks.wan;
+            uplink.dataset.up=String(!!wan.up);
+            assign(uplink,'WAN '+(wan.up?'已连接':'未连接')+(wan.up&&wan.speed?' · '+wan.speed+'M':''));
+            assign(updated,s.epoch?'更新于 '+new Date(s.epoch*1000).toTimeString().slice(0,8):'');
             syncRadios();
             for(const [k,n] of Object.entries(drives)){
                 const v=s.volumes[k];setFill(n.fill,percent(v?.used,v?.size));assign(n.info,!v?'未挂载':k==='/rom'?size(v.size)+' · 只读':size(v.available)+' 可用 / '+size(v.size));
@@ -603,6 +624,10 @@ return view.extend({
             if(destination!=='storage'){
                 if(storage.parentNode!==extraHost)extraHost.append(storage);
                 if(boardCard.parentNode!==extraHost)extraHost.prepend(boardCard);
+                if(baseline.parentNode!==belowCards){
+                    baseline.open=baseline.dataset.wasOpen==='true';
+                    belowCards.append(baseline);
+                }
             }
             front.hidden=!home;prefs.hidden=!settingsTab;workspace.hidden=home||settingsTab;
             metricMotion.enable(home);
@@ -611,6 +636,11 @@ return view.extend({
             const titles={network:'网络接口',wifi:'无线网络',firewall:'防火墙与 NAT',logs:'系统日志',
                 dhcp:'DHCP 与 DNS',clash:'OpenClash',ocSub:'订阅管理',ocSettings:'核心设置',ocLog:'运行日志',ocFiles:'配置文件'};
             root.setAttribute('aria-label',embedded?(titles[app]||'系统管理'):settingsTab?'常用配置':destination==='storage'?'内存与存储':'网络总览');
+            pageName.textContent=targets.find(([k])=>k===key)?.[1]||root.getAttribute('aria-label');
+            for(const item of shortcuts.children){
+                if(item.dataset.target===key)item.setAttribute('aria-current','location');
+                else item.removeAttribute('aria-current');
+            }
             root.dataset.page=destination;
             refresh.title=embedded?'刷新当前管理页':'刷新状态';
             refresh.setAttribute('aria-label',refresh.title);
@@ -633,17 +663,23 @@ return view.extend({
                 }
             }else{
                 loadMark++;frameRoute='';
-                if(destination==='storage')workspace.replaceChildren(storage,boardCard);
+                if(destination==='storage'){
+                    if(baseline.parentNode!==workspace){
+                        baseline.dataset.wasOpen=String(baseline.open);
+                        baseline.open=true;
+                    }
+                    workspace.replaceChildren(storage,boardCard,baseline);
+                }
                 else workspace.replaceChildren();
             }
             if(root.isConnected)scrollPane.scrollTop=0;
-            const anchor={wireless,nodes:proxy.box,speed:internet.box,topology:linkRow}[key];
+            const anchor={wireless,nodes:proxy.box,speed:internet.box,topology:topo.box}[key];
             if(home&&anchor)requestAnimationFrame(()=>{
                 if(!disposed&&location.hash==='#'+key&&anchor.isConnected){
                     jumpTo(anchor);
                 }
             });
-            if(innerWidth<=768 && nav?.closest('.main-left')?.classList.contains('active'))nativeHeader?.querySelector('.showSide')?.click();
+            if(innerWidth<1024 && nav?.closest('.main-left')?.classList.contains('active'))nativeHeader?.querySelector('.showSide')?.click();
             if(settingsTab){clearTimeout(timer);renderPrefs();}
             else if(embedded){clearTimeout(timer);}
             else {queueChart(true);schedule(history.length<2&&!(live.series?.length>1)?1300:intervalOf(live)*1000);}
@@ -740,7 +776,7 @@ async function applyAll(items) {
             if(disposed)return;disposed=true;clearTimeout(timer);cancelAnimationFrame(frame);observer?.disconnect();sections.disconnect();metricMotion.dispose();topo.destroy();
             for(const fn of cleanups)fn();
             proxy.dispose();internet.dispose();ports.dispose();sidebar.remove();charts.dispose();
-            toolsDock.remove();document.body.classList.remove('mg-hub','mg-compact-view');history=[];
+            shortcuts.remove();toolsDock.remove();document.body.classList.remove('mg-hub','mg-compact-view');history=[];
         }
         const screenFit=()=>{
             fitFrameWallpaper();
@@ -754,7 +790,7 @@ async function applyAll(items) {
             if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!e.target.closest('a[href="#app/clash"]')||frameRoute!=='clash')return;
             const f=workspace.querySelector('iframe'),url=L.url.apply(L,routes.clash);
             if(f?.contentDocument&&f.contentWindow.location.pathname!==url)f.src=url;
-            if(innerWidth<=768&&nav.closest('.main-left')?.classList.contains('active'))nativeHeader?.querySelector('.showSide')?.click();
+            if(innerWidth<1024&&nav.closest('.main-left')?.classList.contains('active'))nativeHeader?.querySelector('.showSide')?.click();
         });
         listen(document,'visibilitychange',()=>{
             clearTimeout(timer);

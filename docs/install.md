@@ -1,10 +1,10 @@
 # 在 ImmortalWrt 上安装 MashiroWrt
 
-[返回首页](../README.md) · [发布与校验文件](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.2.0) · [可选扩展](extensions.md)
+[返回首页](../README.md) · [发布与校验文件](https://github.com/Sheldon2233/MashiroWrt/releases/tag/v1.3.0) · [可选扩展](extensions.md)
 
 这是通过 SSH 安装的 LuCI 界面包。请使用已有的 ImmortalWrt 系统。首次安装会备份 Argon 的页头和 LuCI 菜单，将仪表盘设为默认入口，安装 RPC 权限及采样服务。
 
-想先看看界面，可以直接[在线体验](https://sheldon2233.github.io/MashiroWrt/)，也可以[下载离线演示 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)。演示使用虚构数据，所有开关和测速仅在页面内模拟，无需登录或连接路由器。
+想先看看界面，可以直接[在线体验](https://sheldon2233.github.io/MashiroWrt/)，也可以[下载离线演示 HTML](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/MashiroWrt-1.3-preview.html)。演示使用虚构数据，所有开关和测速仅在页面内模拟，无需登录或连接路由器。
 
 ## 1 · 确认环境
 
@@ -31,7 +31,7 @@ ucode -e 'import { statvfs } from "luci.core"; import { connect } from "ubus"; p
 
 ## 2 · 下载并核对校验值
 
-可在电脑上下载对应的压缩包和 SHA-256 清单，用 SCP 上传到路由器的 `/tmp`。也可以在路由器上直接运行以下脚本，需要具备 HTTPS 和有效的 CA 证书。[SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/SHA256SUMS)
+可在电脑上下载对应的压缩包和 SHA-256 清单，用 SCP 上传到路由器的 `/tmp`。也可以在路由器上直接运行以下脚本，需要具备 HTTPS 和有效的 CA 证书。[SHA256SUMS](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/SHA256SUMS)
 
 ```sh
 set -e
@@ -42,7 +42,7 @@ case "$(uname -m)" in
 esac
 cd /tmp
 pkg="MashiroWrt-linux-$arch.tar.gz"
-base=https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0
+base=https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0
 wget -O "$pkg" "$base/$pkg"
 wget -O SHA256SUMS "$base/SHA256SUMS"
 expected=$(awk -v name="$pkg" '$2==name {print $1}' SHA256SUMS)
@@ -73,9 +73,11 @@ ubus call mashiro.game game_status
 
 ## 4 · 升级与卸载
 
-**从 1.1 升级至 1.2，请先完成第 2 节，再按第 3 节执行完整安装。** 新的游戏模式需要更新后台脚本和 RPC 权限。无需先卸载，脚本会保留首次安装前的主题备份。升级或卸载前请退出游戏模式，等待面板确认已恢复。
+**从 1.2 升级到 1.3**，完成第 2 节校验后即可使用下方的界面升级命令，保留现有后台和配置。
 
-若仅想更新主题、保留当前后台，可在完成第 2 节校验后改用下列命令。旧版后台无法提供游戏开关。
+**从 1.1 升级到 1.3**，请先完成第 2 节，再按第 3 节执行完整安装。游戏模式需要更新后台脚本和 RPC 权限。无需先卸载，脚本会保留首次安装前的主题备份。升级或卸载前请退出游戏模式，等待面板确认已恢复。
+
+若仅想更新主题、保留当前后台，可在完成第 2 节校验后改用下列命令。1.1 版后台无法提供游戏开关。
 
 ```sh
 stage=$(mktemp -d /tmp/mashiro-install.XXXXXX)

@@ -1012,7 +1012,11 @@ function panel({el,button,chip,card,link,allowed,probeAllowed,gameSupported,game
     const modeSlot=el('div','mg-mode-slot',modePair());
     const heading=box.querySelector('.mg-head');
     const identity=el('div','mg-console-name',[heading.querySelector('.mw-card-icon'),heading.querySelector('.mw-card-heading')]);
-    heading.prepend(identity,modeSlot);
+    const gameControl=heading.querySelector('.mg-game-control');
+    modeSlot.prepend(badge);
+    if(gameControl)modeSlot.append(gameControl);
+    heading.prepend(identity);
+    heading.append(modeSlot);
     const popupNotice=el('span','mg-mode-feedback',restartHint);
     popupNotice.setAttribute('role','status');
     const popup=el('div','mg-mode-popup');

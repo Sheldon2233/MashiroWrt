@@ -36,8 +36,8 @@ function path(ctx, points) {
 }
 function seriesColors(mode){
     if(mode==='temp')return ['--mg-plot-temp'];
-    if(mode==='resources')return ['--mg-plot-up','--mg-plot-memory'];
-    if(mode==='cpu')return ['--mg-plot-up'];
+    if(mode==='resources')return ['--mg-plot-down','--mg-plot-memory'];
+    if(mode==='cpu')return ['--mg-plot-down'];
     if(mode==='clash')return ['--mg-plot-pink'];
     return ['--mg-plot-down','--mg-plot-up'];
 }

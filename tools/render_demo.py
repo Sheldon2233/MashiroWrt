@@ -67,14 +67,14 @@ def full_height(page, width=1440):
         height=page.evaluate("""()=>{
             const pane=document.querySelector('.main-right');
             const bottom=document.querySelector('.mg-ui').getBoundingClientRect().bottom;
-            return Math.ceil(Math.max(pane.scrollHeight, bottom))+1;
+            return Math.ceil(Math.max(pane.scrollHeight+pane.getBoundingClientRect().top, bottom))+1;
         }""")
         if height<=page.viewport_size['height']+2:
             break
         assert height<6000
         page.set_viewport_size({'width':width,'height':height})
     settle(page,550)
-    assert page.evaluate("document.querySelector('.main-right').scrollHeight<=innerHeight+2")
+    assert page.evaluate("(()=>{const e=document.querySelector('.main-right');return e.scrollHeight<=e.clientHeight+2})()")
 
 
 def motion(page, name):
@@ -85,7 +85,7 @@ def motion(page, name):
         const {surfaces}=await import('/mashiro/garden-faces.js');
         window.masks=surfaces(()=>{});
     }""")
-    clip={'x':area['x']-4,'y':0,'width':area['width']+8,'height':area['y']+area['height']+11}
+    clip={'x':area['x']-4,'y':area['y']-8,'width':area['width']+8,'height':area['height']+19}
     for y in [0,*range(20,320,15),365]:
         page.evaluate("y=>document.querySelector('.main-right').scrollTop=y", y)
         page.wait_for_timeout(72 if y<365 else 430)
@@ -202,6 +202,7 @@ def render(page):
         const b=button.getBoundingClientRect();
         return {x:b.left+b.width/2,y:b.top+b.height/2};
     }""")
+    print('Theme transition origin',center,flush=True)
     reveal(page.context.browser, center)
     cover(page.context.browser)
     game_motion(page)
@@ -247,8 +248,8 @@ if __name__ == '__main__':
     with sync_playwright() as api:
         browser=api.chromium.launch(executable_path=os.getenv('CHROME_PATH'),headless=True)
         if args.reveal_only:
-            # 16 px right gutter, 40 px button, 1.6vw top inset.
-            reveal(browser, {'x':1404,'y':43.03125})
+            # 24 px margin and padding, two 40 px utilities, 4 px gaps.
+            reveal(browser, {'x':1284,'y':52})
             browser.close()
             raise SystemExit(0)
         page=browser.new_page(viewport={'width':1440,'height':938},device_scale_factor=1,

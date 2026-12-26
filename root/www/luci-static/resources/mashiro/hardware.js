@@ -112,17 +112,22 @@ function topology({el,button,card,chip}){
         const d=nodes.get(k)?.data;detail.textContent=d?d.label+'　'+d.info:'';
     }
     function placeNodes(advance){
-        let busy=false;const pts=new Map();
+        let busy=false;const pts=new Map(),wide=width>=640;
         for(const [id,n] of nodes){
             if(advance&&!n.drag){n.vx=(n.vx-.085*n.dx)*.75;n.vy=(n.vy-.085*n.dy)*.75;n.dx+=n.vx;n.dy+=n.vy;if(Math.abs(n.dx)+Math.abs(n.dy)+Math.abs(n.vx)+Math.abs(n.vy)<.09)n.dx=n.dy=n.vx=n.vy=0;}
             const padX=Math.min(width/2,(n.width||80)/2+3),padY=Math.min(height/2,(n.height||42)/2+3);
-            const nx=Math.max(padX,Math.min(width-padX,n.data.x*width+n.dx)),ny=Math.max(padY,Math.min(height-padY,n.data.y*height+n.dy));
+            // Use the endpoint's fan position on the cross axis. Keep drag
+            // offsets in screen pixels when the graph changes orientation.
+            const x=wide?(id==='up' ? .15:id==='self' ? .5:.85):n.data.x;
+            const y=wide?(id==='up'||id==='self' ? .5:n.data.x):n.data.y;
+            const nx=Math.max(padX,Math.min(width-padX,x*width+n.dx)),ny=Math.max(padY,Math.min(height-padY,y*height+n.dy));
             n.button.style.transform='translate3d('+nx+'px,'+ny+'px,0) translate(-50%,-50%)';pts.set(id,[nx,ny]);busy=busy||(!n.drag&&(n.dx!==0||n.dy!==0));
         }
         for(const wire of wires){
             const a=pts.get(wire.from),b=pts.get(wire.to);if(!a||!b)continue;
-            const mid=(a[1]+b[1])/2;
-            wire.path.setAttribute('d','M '+a[0]+' '+a[1]+' C '+a[0]+' '+mid+' '+b[0]+' '+mid+' '+b[0]+' '+b[1]);
+            const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;
+            const controls=wide?[mx,a[1],mx,b[1]]:[a[0],my,b[0],my];
+            wire.path.setAttribute('d','M '+a.join(' ')+' C '+controls.join(' ')+' '+b.join(' '));
         }
         return busy;
     }

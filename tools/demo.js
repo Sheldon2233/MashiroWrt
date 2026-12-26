@@ -61,7 +61,7 @@ async () => {
     };
     window.demoSample=sample;
     const hosted=document.documentElement.dataset.demo==='pages';
-    if(interactive)sample.model=hosted?'在线演示 · 模拟数据':'ImmortalWrt · 1.2 离线预览';
+    if(interactive)sample.model=hosted?'在线演示 · 模拟数据':'ImmortalWrt · 1.3 离线预览';
     const ports=[
         ['WAN',2500,'Gateway','198.51.100.1'],['LAN1',2500,'Studio PC','192.0.2.10'],
         ['LAN2',1000,'Raspberry Pi','192.0.2.20'],['LAN3',100,'Lab NAS','192.0.2.30'],['LAN4',0]

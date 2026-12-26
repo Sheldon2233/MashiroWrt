@@ -52,7 +52,7 @@ def build(pages=False):
     html = SHELL.replace('<meta charset="UTF-8">', '''<meta charset="UTF-8">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src data: blob:; worker-src blob:; frame-src 'none'; script-src 'sha256-__HASH__' blob:; form-action 'none'; base-uri 'none'">
-<title>MashiroWrt 1.2 · 离线预览</title><link rel="icon" href="data:,">''')
+<title>MashiroWrt 1.3 · 离线预览</title><link rel="icon" href="data:,">''')
     if pages:
         icon = base64.b64encode((ROOT/'docs/assets/mashiro.svg').read_bytes()).decode()
         html = html.replace('<html ', '<html data-demo="pages" ', 1)
@@ -123,6 +123,6 @@ if __name__ == '__main__':
         out.parent.mkdir(parents=True, exist_ok=True)
         (out.parent / '.nojekyll').write_bytes(b'')
     else:
-        out = ROOT.parent / 'MashiroWrt-1.2-preview.html'
+        out = ROOT.parent / 'MashiroWrt-1.3-preview.html'
     out.write_text(build(args.pages), encoding='utf8', newline='\n')
     print(out.name, out.stat().st_size)

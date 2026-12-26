@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [安装与卸载](install.md) · [演示数据](../tools/demo.js)
 
-所有预览使用同一份虚构网络数据。下方展示 MashiroWrt 自带的页面，原生 LuCI 和插件管理页由各设备已安装的组件提供。[在线体验](https://sheldon2233.github.io/MashiroWrt/)或[下载离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.2.0/MashiroWrt-1.2-preview.html)，试试昼夜切换、滚动和快捷菜单。
+所有预览使用同一份虚构网络数据。下方展示 MashiroWrt 自带的页面，原生 LuCI 和插件管理页由各设备已安装的组件提供。[在线体验](https://sheldon2233.github.io/MashiroWrt/)或[下载离线演示](https://github.com/Sheldon2233/MashiroWrt/releases/download/v1.3.0/MashiroWrt-1.3-preview.html)，试试昼夜切换、滚动和快捷菜单。
 
 ## 状态仪表盘
 

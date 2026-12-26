@@ -35,7 +35,7 @@ function charts({el,button,card,notify}){
         }).catch(e=>{cache.delete(key);throw e;});
         if(cache.size>=6)cache.delete(cache.keys().next().value);cache.set(key,task);return task;
     }
-    const rangeOptions=[[0,'实时 · 1 分钟'],[900,'近 15 分钟'],[3600,'近 1 小时'],[21600,'近 6 小时'],[86400,'近 24 小时'],[-1,'自选时段…']];
+    const rangeOptions=[[0,'实时 · 1 分钟'],[300,'近 5 分钟'],[900,'近 15 分钟'],[3600,'近 1 小时'],[21600,'近 6 小时'],[86400,'近 24 小时'],[-1,'自选时段…']];
     function drawOne(k,force=false){
         const g=chartNodes[k];if(!g?.visible||dead||document.hidden)return;
         if(g.range===0&&!live)live=series?.length?dots(series):fallback.slice();
@@ -51,6 +51,8 @@ function charts({el,button,card,notify}){
         const g=chartNodes[k],token=++g.serial,changed=g.range!==n||n===-1;
         if(changed){g.chart.clear();g.result=null;}
         g.range=n;kit.setSelect(g.select,String(n));
+        for(const item of g.quick)item.setAttribute('aria-pressed',String(Number(item.dataset.seconds)===n));
+        g.tools.classList.toggle('mg-long-range',!g.quick.some(item=>Number(item.dataset.seconds)===n));
         if(!n){g.result=null;g.bounds=null;g.message.textContent='';drawOne(k);return;}
         g.bounds=[a*1000,b*1000];g.loadedAt=sampleTime;g.message.textContent='读取中…';if(changed)drawOne(k);
         try{const result=await query(a,b);if(dead||token!==g.serial)return;g.result=result;
@@ -73,14 +75,29 @@ function charts({el,button,card,notify}){
         const select=el('select','mg-chart-time');select.setAttribute('aria-label',title+'时间范围');
         for(const [n,label] of rangeOptions){const o=el('option','',label);o.value=String(n);select.append(o);}
         const chartStyle={wan:['globe','pos'],lan:['port','info'],resources:['activity','violet'],temp:['thermometer','warn']}[k];
-        const d=card(title,kit.selectWrap(select,'mg-range-control'),{icon:chartStyle[0],tone:chartStyle[1]});
+        const quick=rangeOptions.slice(0,4).map(([seconds,label],i)=>{
+            const item=button(['1m','5m','15m','1h'][i],'mg-range-key',()=>{
+                if(chartNodes[k].range===seconds)return;
+                select.value=String(seconds);
+                select.dispatchEvent(new Event('change',{bubbles:true}));
+            });
+            item.title=label;
+            item.dataset.seconds=String(seconds);
+            item.setAttribute('aria-label',label);
+            item.setAttribute('aria-pressed',String(seconds===0));
+            return item;
+        });
+        const tools=el('div','mg-range-tools',[...quick,kit.selectWrap(select,'mg-range-control')]);
+        tools.setAttribute('role','group');
+        tools.setAttribute('aria-label',title+'时间范围');
+        const d=card(title,tools,{icon:chartStyle[0],tone:chartStyle[1]});
         d.classList.add('mg-trend','mg-trend-v4');d.id='mg-trend-'+k;d.tabIndex=-1;
         const legend=el('div','mg-small-legend'),values=[];
         plot.modes[k].names.forEach((name,i)=>{const v=el('b','','—'),dot=el('i');dot.style.background='var('+plot.seriesColors(k)[i]+')';legend.append(el('span','',[dot,name+' ',v]));values.push(v);});
         const msg=el('small','mg-chart-note');legend.append(msg);
         const host=el('div','mg-small-plot'),chart=plot.mount(host,k,title);
         d.append(legend,host);root.append(d);
-        chartNodes[k]={d,title,select,message:msg,chart,canvas:chart.canvas,values,range:0,serial:0,loadedAt:0,visible:false};
+        chartNodes[k]={d,title,select,tools,quick,message:msg,chart,canvas:chart.canvas,values,range:0,serial:0,loadedAt:0,visible:false};
         cardKeys.set(d,k);visibility.observe(d);
         select.addEventListener('change',()=>{const n=Number(select.value),end=sampleTime||Math.floor(Date.now()/1000);if(n===-1)custom(k);else applyRange(k,n,end-n,end);});
     }
